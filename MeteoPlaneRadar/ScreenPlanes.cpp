@@ -9,11 +9,13 @@
 // =============================================================================
 #include "AAFont.h"   // CZT(): accents with the smooth fonts
 #include "ScreenPlanes.h"
+#include "SerialOut.h"
 #include "ADSB.h"
 #include "Settings.h"
 #include "Config.h"
 #include "Route.h"
 #include "EuBorder.h"
+#include "AirportsData.h"
 #include "UI.h"
 #include "Layout.h"
 #include "Lang.h"
@@ -89,7 +91,7 @@ bool ScreenPlanes_DetailOpen() { return s_selectedHex[0] != '\0'; }
 // (user tap vs. the aircraft disappearing from the data).
 static void selectNone(const char* reason) {
 #if TOUCH_DEBUG
-  if (s_selectedHex[0]) Serial.printf("SEL: zavreno (%s) hex=%s\n", reason, s_selectedHex);
+  if (s_selectedHex[0]) SerialOut.printf("SEL: zavreno (%s) hex=%s\n", reason, s_selectedHex);
 #else
   (void)reason;
 #endif
@@ -104,7 +106,7 @@ static void selectHex(const char* hex) {
   s_selMiss = 0;
   s_selCacheOk = false;
 #if TOUCH_DEBUG
-  Serial.printf("SEL: vybrano hex=%s\n", s_selectedHex);
+  SerialOut.printf("SEL: vybrano hex=%s\n", s_selectedHex);
 #endif
 }
 
@@ -223,8 +225,33 @@ void ScreenPlanes_Enter() {
 // The screen is brought up for a few seconds with the detail of the aircraft
 // that triggered it already open. The range is picked to fit that aircraft and
 // is NOT remembered - when the alert ends the user's own range comes back.
+// "vojenské" / "military" - adsb.fi marks the aircraft from its database.
+// Splits a name into two lines of at most maxCh characters, at a space where
+// possible. The display font is ASCII only, so anything else becomes '?'.
+// The second line ends with a full stop when the rest still does not fit.
+static void wrapTwo(const char* s, int maxCh, char* l1, char* l2, size_t cap) {
+  if (maxCh >= (int)cap) maxCh = (int)cap - 1;
+  char buf[64];
+  int n = 0;
+  for (const char* p = s; *p && n < (int)sizeof(buf) - 1; p++)
+    buf[n++] = ((unsigned char)*p < 128) ? *p : '?';
+  buf[n] = '\0';
+  l2[0] = '\0';
+  if (n <= maxCh) { strlcpy(l1, buf, cap); return; }
+  int cut = maxCh;
+  while (cut > 0 && buf[cut] != ' ') cut--;
+  if (cut == 0) cut = maxCh;               // one long word - hard cut
+  memcpy(l1, buf, cut); l1[cut] = '\0';
+  const char* rest = buf + cut;
+  while (*rest == ' ') rest++;
+  strlcpy(l2, rest, cap);
+  if ((int)strlen(l2) > maxCh) { l2[maxCh - 1] = '.'; l2[maxCh] = '\0'; }
+}
+
+static const char* milWord() { return LT("vojenske", "vojenské", "military", "vojenske", "vojenské"); }
 static bool s_alert = false;
 static bool s_alertWindow = false;
+static bool s_alertMil = false;
 static float s_alertKm = 0;
 // 0.9.8: with "open the detail" switched off the alert aircraft is only marked
 // - a cyan ring on the radar and its distance in the line under the clock - so
@@ -244,7 +271,8 @@ static unsigned long alertRadarMs() {
   return r;
 }
 
-void ScreenPlanes_AlertBegin(const char* hex, float distKm, bool inWindow) {
+void ScreenPlanes_AlertBegin(const char* hex, float distKm, bool inWindow, bool military) {
+  s_alertMil = military;
   s_alert = true;
   strncpy(s_alertHex, hex ? hex : "", sizeof(s_alertHex) - 1);
   s_alertHex[sizeof(s_alertHex) - 1] = '\0';
@@ -286,6 +314,7 @@ bool ScreenPlanes_Tick() {
   // stredniho dosahu az o deset sekund pozdeji, a panel by mezitim zbytecne
   // ukazoval "zjistuji trasu". Ctenim priznak zhasne, takze to prekresli jednou.
   bool routeChanged = Route_TakeChanged();
+  if (ADSB_InfoTakeChanged()) routeChanged = true;   // the full type name arrived
 
   // 0.9.9: the radar part of the alert is over - open the detail. An aircraft
   // that has left the data meanwhile gets none; the radar stays to the end.
@@ -320,7 +349,7 @@ bool ScreenPlanes_Tick() {
         selectNone("letadlo zmizelo z dat");
       }
 #if TOUCH_DEBUG
-      else Serial.printf("SEL: chybi v datech (%d/%d) hex=%s\n",
+      else SerialOut.printf("SEL: chybi v datech (%d/%d) hex=%s\n",
                          s_selMiss, DETAIL_GRACE_POLLS, s_selectedHex);
 #endif
     }
@@ -362,7 +391,7 @@ void ScreenPlanes_ChangeRange(int dir) {
   s_alert = false;                       // the user has taken over
   s_rangeIdx = (s_rangeIdx + dir + RANGE_COUNT) % RANGE_COUNT;
   Settings_SetPlaneRange(s_rangeIdx);   // remember across restarts (debounced)
-  Serial.printf("ADSB range: %.0f km\n", currentRange());
+  SerialOut.printf("ADSB range: %.0f km\n", currentRange());
   s_nextFetch = 0;
 }
 
@@ -427,6 +456,47 @@ void ScreenPlanes_Draw() {
     else                maxTier = 2;
     EuBorder_DrawCities(cityProject, R_CX, R_CY, rad, C_DKGRAY, C_GRAY,
                         showFull, maxTier, lat0, lat1, lon0, lon1);
+  }
+
+  // Airports (OurAirports, in flash): the longest runway as a short bar and the
+  // ICAO code next to it. Small airfields only close in, medium ones up to
+  // 200 km, the big ones always. Labels lose to cities and the chrome.
+  if (Settings_Airports()) {
+    const float ppk = (float)R_RADIUS / range;              // px per km
+    const uint8_t maxKind = Settings_Airports() >= 2 && range <= 60.0f ? 3 : range <= 200.0f ? 2 : 1;
+    const bool labels = range <= 150.0f;
+    const int rLim = LCD_WIDTH / 2 - 6;
+    for (int k = 0; k < AIRPORT_COUNT; k++) {
+      const AirportRec& ap = AIRPORTS[k];
+      if (ap.kind > maxKind) continue;
+      const float la = ap.lat5 * 1e-5f, lo = ap.lon5 * 1e-5f;
+      if (la < lat0 || la > lat1 || lo < lon0 || lo > lon1) continue;
+      int sx, sy;
+      project(la, lo, clat, clon, range, &sx, &sy);
+      const int ddx = sx - R_CX, ddy = sy - R_CY;
+      if (ddx * ddx + ddy * ddy > rLim * rLim) continue;     // outside the round display
+      const uint16_t c = ap.kind == 1 ? 0xAD55 : ap.kind == 2 ? 0x8C51 : 0x6B4D;
+      if (ap.hdg != 255) {
+        float half = (ap.lenM ? ap.lenM : 1500) * 0.0005f * ppk;
+        if (half < 4) half = 4;
+        if (half > 40) half = 40;
+        const float b = ((float)ap.hdg - (float)s_topDeg) * 0.0174532925f;
+        const int dx = (int)lroundf(half * sinf(b)), dy = (int)lroundf(-half * cosf(b));
+        gfx->drawLine(sx - dx, sy - dy, sx + dx, sy + dy, c);
+        // A second line beside it - one pixel reads as a map border.
+        if (abs(dx) > abs(dy)) gfx->drawLine(sx - dx, sy - dy + 1, sx + dx, sy + dy + 1, c);
+        else                   gfx->drawLine(sx - dx + 1, sy - dy, sx + dx + 1, sy + dy, c);
+      } else {
+        gfx->drawCircle(sx, sy, 3, c);
+      }
+      if (labels && (ap.kind < 3 || range <= 40.0f)) {
+        const int tx = sx + 8, ty = sy - 4;
+        if (Layout_InsideCircle(tx - 1, ty - 1, 26, 10) && Layout_Claim(tx - 1, ty - 1, 26, 10)) {
+          gfx->setTextSize(1); gfx->setTextColor(c);
+          gfx->setCursor(tx, ty); gfx->print(ap.id);
+        }
+      }
+    }
   }
 
   // Range rings and centre marker (2 circles, white cross).
@@ -520,6 +590,7 @@ void ScreenPlanes_Draw() {
     // An emergency gets a red ring, a watched aircraft a green one. Both are
     // drawn wider than the selection ring so they read at a glance.
     if (em)      { gfx->drawCircle(sx, sy, 20, C_RED);   gfx->drawCircle(sx, sy, 21, C_RED); }
+    else if (list[i].military) { gfx->drawCircle(sx, sy, 19, C_ORANGE); gfx->drawCircle(sx, sy, 20, C_ORANGE); }
     else if (watched) { gfx->drawCircle(sx, sy, 20, C_GREEN); gfx->drawCircle(sx, sy, 21, C_GREEN); }
     // Altitude is only meaningful when the aircraft actually reports it.
     bool altKnown = (list[i].altFt > 0.0f);
@@ -588,6 +659,7 @@ void ScreenPlanes_Draw() {
   } else if (alertMarkSeen && !ScreenPlanes_DetailOpen()) {
     // 0.9.8: why the screen came up, where the detail panel would have said it.
     snprintf(sub, sizeof(sub), "%s  %.1f km",
+             s_alertMil ? milWord() :
              s_alertWindow ? LT("v okne", "v okně", "in the window", "v okne", "v okne")
                            : LT("nablizku", "nablízku", "nearby", "nablizku", "nablízku"), alertMarkKm);
     UI_TextCentered(sub, LY_SUB, C_CYAN, 1);
@@ -797,6 +869,7 @@ void ScreenPlanes_Draw() {
                typ ? typ : "?",
                ac.reg[0] ? "  " : "",
                ac.reg[0] ? ac.reg : "");
+      if (ac.military) { const size_t l = strlen(line); snprintf(line + l, sizeof(line) - l, "  %s", milWord()); }
       // The label plus a long type plus a registration can outgrow the panel.
       int maxCh = (pw - 36) / 12;
       if ((int)strlen(line) > maxCh) { line[maxCh - 1] = '.'; line[maxCh] = '\0'; }
@@ -816,6 +889,21 @@ void ScreenPlanes_Draw() {
     // "Frankfurt am Main"). Anything that still would not fit is cut and ends
     // with a full stop rather than running over the border.
     const int avail = pw - 36;
+    // Full type name ("Boeing C-17A Globemaster III") on the two route lines
+    // when there is no route to show - typically a military aircraft. It comes
+    // from one extra adsb.fi question per airframe, asked only here.
+    const bool routeRows = showRoute &&
+        (Route_GetState() == ROUTE_WAIT || (rt && (rt->from[0] || rt->to[0])));
+    if (!routeRows) {
+      ADSB_InfoWant(ac.hex);
+      if (const char* desc = ADSB_InfoDesc(ac.hex)) {
+        char l1[32], l2[32];
+        wrapTwo(desc, avail / 12, l1, l2, sizeof(l1));
+        gfx->setTextSize(2); gfx->setTextColor(C_WHITE);
+        gfx->setCursor(px + 18, ty);       gfx->print(l1);
+        if (l2[0]) { gfx->setCursor(px + 18, ty + 22); gfx->print(l2); }
+      }
+    }
     if (!showRoute) {
       // nothing - the two lines stay empty
     } else if (Route_GetState() == ROUTE_WAIT) {
@@ -848,6 +936,7 @@ void ScreenPlanes_Draw() {
       Geo_DistBearing(Settings_Lat(), Settings_Lon(), ac.lat, ac.lon, &dkm, nullptr);
       char note[40];
       snprintf(note, sizeof(note), "%s  %.1f km",
+               s_alertMil ? milWord() :
                s_alertWindow ? LT("v okne", "v okně", "in the window", "v okne", "v okne")
                              : LT("nablizku", "nablízku", "nearby", "nablizku", "nablízku"), dkm);
       gfx->setTextSize(1); gfx->setTextColor(C_CYAN);

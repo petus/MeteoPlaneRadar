@@ -23,6 +23,7 @@
 #include <time.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #define CX (LCD_WIDTH / 2)
 #define CY (LCD_HEIGHT / 2)
@@ -274,6 +275,19 @@ static bool moonToday(const struct tm& lt, char* rs, char* ss, size_t n, double*
     m.tm_hour = m.tm_min = m.tm_sec = 0;
     m.tm_isdst = -1;
     Moon_Times(mktime(&m), la, lo, &s_rise, &s_set);
+    // 1.0.1: about once a month the Moon does not set (or rise) during the
+    // local day - the next one falls just after midnight. Show that one
+    // instead of "--"; it is shortly after 0:00, so it reads as tomorrow.
+    if (!s_rise || !s_set) {
+      struct tm t = m;
+      t.tm_mday += 1;
+      t.tm_hour = t.tm_min = t.tm_sec = 0;
+      t.tm_isdst = -1;
+      time_t r2 = 0, s2 = 0;
+      Moon_Times(mktime(&t), la, lo, &r2, &s2);
+      if (!s_rise) s_rise = r2;
+      if (!s_set)  s_set  = s2;
+    }
     s_ymd = ymd; s_lat = la; s_lon = lo;
   }
   if (s_rise) hhmmOf(rs, n, s_rise); else snprintf(rs, n, "--");
@@ -288,13 +302,27 @@ static int rowRoom(int top, int h) {
   return 2 * (a < b ? a : b) - 24;
 }
 
+// ISO week of the year, short ("50. týd." / "wk 50") - the round glass has
+// little room on the date line, so it is only added when it fits.
+static void weekStr(const struct tm& lt, char* out, size_t cap) {
+  char n[4]; strftime(n, sizeof(n), "%V", &lt);
+  const int w = atoi(n);
+  if (Lang_Get() == LANG_EN) snprintf(out, cap, "wk %d", w);
+  else snprintf(out, cap, "%d. %s", w, LT("tyd.", "týd.", "wk", "tyz.", "týž."));
+}
+// "14 km/h SZ" - the wind speed and the compass point it blows from.
+static void windStr(float kmh, int dir, char* out, size_t cap) {
+  const char* d = Forecast_DirText(dir);
+  snprintf(out, cap, d[0] ? "%d km/h %s" : "%d km/h", (int)lroundf(kmh), d);
+}
+
 static void drawSmooth(const AAFontSet* fs, const struct tm& lt) {
   const ClockLay& L = clockLay();
   const uint8_t lay = Settings_ClockLayout();
   const int sa = fs->small->ascent;
 
   // --- Date ---
-  char date[48];
+  char date[64];
   // Lang_*() hand out the accented spelling whenever a smooth face is on.
   if (Lang_Get() == LANG_EN) {
     snprintf(date, sizeof(date), "%s %d %s",
@@ -302,6 +330,13 @@ static void drawSmooth(const AAFontSet* fs, const struct tm& lt) {
   } else {
     snprintf(date, sizeof(date), "%s %d. %s",
              Lang_WeekdayShort(lt.tm_wday), lt.tm_mday, Lang_MonthName(lt.tm_mon));
+  }
+  {
+    char wk[16], d2[64];
+    weekStr(lt, wk, sizeof(wk));
+    snprintf(d2, sizeof(d2), "%s, %s", date, wk);
+    if (AAFont_TextW(fs->small, d2) <= 2 * Layout_ChordHalf(L.aaDate - sa) - 24)
+      snprintf(date, sizeof(date), "%s", d2);
   }
   {
     const int w = AAFont_TextW(fs->small, date);
@@ -335,12 +370,12 @@ static void drawSmooth(const AAFontSet* fs, const struct tm& lt) {
   if (!Forecast_CurrentValid()) return;
 
   // --- Icon, temperature, rain (and in C/D the wind) on one row ---
-  char tbuf[16], pbuf[16], wbuf[16];
+  char tbuf[16], pbuf[16], wbuf[24];
   snprintf(tbuf, sizeof(tbuf), "%d °C", (int)lroundf(Forecast_CurrentTemp()));
   const float p = Forecast_CurrentPrecip();
   const bool hasRain = (p >= 0.05f);
   if (hasRain) snprintf(pbuf, sizeof(pbuf), "%.1f mm", p);
-  snprintf(wbuf, sizeof(wbuf), "%d km/h", (int)lroundf(Forecast_CurrentWind()));
+  windStr(Forecast_CurrentWind(), Forecast_CurrentWindDir(), wbuf, sizeof(wbuf));
 
   // 0.9.7: in C today's max / min joins this row (its line went to the Moon).
   char mmx[24] = "";
@@ -475,7 +510,7 @@ void ScreenClock_Draw() {
     drawSmooth(fs, lt);
   } else {
     // --- Weekday and date (above the clock) ---
-    char date[40];
+    char date[64];
     if (Lang_Get() == LANG_EN) {
       snprintf(date, sizeof(date), "%s %d %s",
                Lang_WeekdayShort(lt.tm_wday), lt.tm_mday, Lang_MonthName(lt.tm_mon));
@@ -488,6 +523,12 @@ void ScreenClock_Draw() {
     uint8_t dsize = 2;
     const ClockLay& L = clockLay();
     const uint8_t lay = Settings_ClockLayout();
+    {
+      char wk[16], d2[64];
+      weekStr(lt, wk, sizeof(wk));
+      snprintf(d2, sizeof(d2), "%s, %s", date, wk);
+      if (Layout_TextW(d2, 2) <= 2 * Layout_ChordHalf(L.pxDate + 16) - 16) snprintf(date, sizeof(date), "%s", d2);
+    }
     if (Layout_TextW(date, 2) > 2 * Layout_ChordHalf(L.pxDate + 16) - 16) dsize = 1;
     Layout_ReserveTextCentered(date, dsize, CX, L.pxDate);
     UI_TextCentered(date, L.pxDate, C_GRAY, dsize);
@@ -528,8 +569,8 @@ void ScreenClock_Draw() {
       const bool hasRain = (p >= 0.05f);
       if (hasRain) snprintf(pbuf, sizeof(pbuf), "%.1f mm", p);
 
-      char wbuf[16];
-      snprintf(wbuf, sizeof(wbuf), "%d km/h", (int)lroundf(Forecast_CurrentWind()));
+      char wbuf[24];
+      windStr(Forecast_CurrentWind(), Forecast_CurrentWindDir(), wbuf, sizeof(wbuf));
       // 0.9.7: in C today's max / min joins this row.
       char mmx[24] = "";
       if (lay == CLOCK_LAYOUT_SUN && Forecast_DayCount() > 0) {

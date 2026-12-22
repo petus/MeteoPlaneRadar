@@ -8,6 +8,7 @@
 #include "AAFont.h"   // CZT(): accents with the smooth fonts
 #include "ScreenSettings.h"
 #include "Settings.h"
+#include "FwCheck.h"
 #include "WiFiPortal.h"
 #include "NightMode.h"
 #include "Layout.h"
@@ -120,8 +121,16 @@ void ScreenSettings_Draw() {
   Layout_ReserveBand(LY_DOTS - 6, 12);
 
   UI_TextCentered(T(S_SETTINGS), 40, C_WHITE, 3);
-  { char v[28]; snprintf(v, sizeof(v), "firmware v%s", FW_VERSION);
-    UI_TextCentered(v, 68, C_GRAY, 1); }
+  { char v[48];
+    if (FwCheck_Newer()) {
+      // A newer release is out on GitHub - a notice only, the update is by hand.
+      snprintf(v, sizeof(v), "firmware v%s -> v%s %s", FW_VERSION, FwCheck_Newer(),
+               LT("je venku", "je venku", "is out", "je vonku", "je vonku"));
+      UI_TextCentered(v, 68, C_YELLOW, 1);
+    } else {
+      snprintf(v, sizeof(v), "firmware v%s", FW_VERSION);
+      UI_TextCentered(v, 68, C_GRAY, 1);
+    } }
 
   // --- Brightness ---
   gfx->setTextSize(2); gfx->setTextColor(C_GRAY);

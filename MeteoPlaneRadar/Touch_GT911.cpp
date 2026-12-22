@@ -14,6 +14,7 @@
 //  - but the failure modes they produce are the same, so the defences are too.
 // =============================================================================
 #include "Touch_GT911.h"
+#include "SerialOut.h"
 #include "TCA9554.h"
 #include "Display_ST7701.h"   // LCD_WIDTH / LCD_HEIGHT
 #include "Config.h"           // TOUCH_USE_INT, TOUCH_IDLE_POLL_MS
@@ -86,7 +87,7 @@ bool GT911_Probe() {
     uint8_t id[4] = {};
     if (!readAt(cand[i], GT911_REG_PRODUCT_ID, id, 4)) continue;
     s_addr = cand[i];
-    Serial.printf("GT911 na 0x%02X, ID: %c%c%c%c\n", s_addr,
+    SerialOut.printf("GT911 na 0x%02X, ID: %c%c%c%c\n", s_addr,
                   isprint(id[0]) ? id[0] : '.', isprint(id[1]) ? id[1] : '.',
                   isprint(id[2]) ? id[2] : '.', isprint(id[3]) ? id[3] : '.');
     return true;
@@ -111,7 +112,7 @@ bool GT911_Init() {
   if (!s_addr) {
     GT911_Reset();
     if (!GT911_Probe()) {
-      Serial.println("GT911 nereaguje na I2C");
+      SerialOut.println("GT911 nereaguje na I2C");
       return false;
     }
   }
@@ -155,7 +156,7 @@ void GT911_Read(TouchData* out) {
   if (!readRegs(GT911_REG_STATUS, &st, 1)) {
 #if TOUCH_DEBUG
     static unsigned long tErr = 0;
-    if (millis() - tErr > 1000) { tErr = millis(); Serial.println("GT911: cteni 0x814E selhalo"); }
+    if (millis() - tErr > 1000) { tErr = millis(); SerialOut.println("GT911: cteni 0x814E selhalo"); }
 #endif
     return;                                          // standby - not a fault
   }
@@ -163,7 +164,7 @@ void GT911_Read(TouchData* out) {
   { static unsigned long tTick = 0; static uint32_t nPoll = 0; nPoll++;
     if (millis() - tTick > 1000) {
       tTick = millis();
-      Serial.printf("GT911: %lu cteni/s, posledni 0x814E=0x%02X, INT=%d\n",
+      SerialOut.printf("GT911: %lu cteni/s, posledni 0x814E=0x%02X, INT=%d\n",
                     (unsigned long)nPoll, st, digitalRead(GT911_INT_PIN));
       nPoll = 0;
     } }
@@ -181,7 +182,7 @@ void GT911_Read(TouchData* out) {
 
   s_lastReport = millis();
 #if TOUCH_DEBUG
-  Serial.printf("GT911: st=0x%02X n=%u  raw=%02X %02X %02X %02X %02X %02X\n",
+  SerialOut.printf("GT911: st=0x%02X n=%u  raw=%02X %02X %02X %02X %02X %02X\n",
                 st, n, buf[0], buf[1], buf[2], buf[3], buf[4], buf[5]);
 #endif
   if (n == 0) { s_fingerDown = false; return; }      // finger lifted
@@ -194,7 +195,7 @@ void GT911_Read(TouchData* out) {
   uint16_t y = (uint16_t)buf[2] | ((uint16_t)buf[3] << 8);
   if (x >= LCD_WIDTH || y >= LCD_HEIGHT) {
 #if TOUCH_DEBUG
-    Serial.printf("GT911: bod (%u,%u) je mimo panel %dx%d - zahozeno\n",
+    SerialOut.printf("GT911: bod (%u,%u) je mimo panel %dx%d - zahozeno\n",
                   x, y, LCD_WIDTH, LCD_HEIGHT);
 #endif
     return;                                          // outside the panel

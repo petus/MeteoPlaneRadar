@@ -1,6 +1,7 @@
 // =============================================================================
 //  MeteoPlaneRadar
-//  3D printer watch (0.9.0) - Prusa through PrusaLink, Klipper through Moonraker.
+//  3D printer watch (0.9.0) - Prusa through PrusaLink, Klipper through Moonraker,
+//  OctoPrint through its REST API.
 //
 //  A task of its own on the other core asks the printer how it is doing, keeps
 //  the answer in a snapshot and a short temperature history, and turns state

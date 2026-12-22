@@ -6,6 +6,8 @@
 // =============================================================================
 #include "AAFont.h"   // CZT(): accents with the smooth fonts
 #include "WiFiPortal.h"
+#include "SerialOut.h"
+#include "Reboot.h"
 #include "WebConfig.h"
 #include "Settings.h"
 #include "Lang.h"
@@ -74,7 +76,7 @@ static void startAP() {
   s_ap = true;
   s_apLastClient = millis();
   s_apNextRetry = millis() + WIFI_AP_RETRY_MS;
-  Serial.printf("WiFi: pristupovy bod %s, http://%s/\n",
+  SerialOut.printf("WiFi: pristupovy bod %s, http://%s/\n",
                 AP_SSID, WiFi.softAPIP().toString().c_str());
   WebConfig_Begin(true);
   WiFi_DrawApScreen();
@@ -101,14 +103,14 @@ static bool tryConnectSlot(int slot, uint32_t timeoutMs, bool show) {
       s_ap = false;
       s_slot = slot;
       s_lostSince = 0;
-      Serial.printf("WiFi ok (%s), IP %s\n", ssid, WiFi.localIP().toString().c_str());
+      SerialOut.printf("WiFi ok (%s), IP %s\n", ssid, WiFi.localIP().toString().c_str());
       WebConfig_Begin(false);
       return true;
     }
     Watchdog_Feed();
     delay(100);
   }
-  Serial.printf("WiFi: pripojeni k %s se nepovedlo\n", ssid);
+  SerialOut.printf("WiFi: pripojeni k %s se nepovedlo\n", ssid);
   return false;
 }
 
@@ -179,10 +181,10 @@ static void apUpkeep() {
     return;
   }
   if (now - s_apLastClient >= WIFI_AP_RESTART_MS) {
-    Serial.println("WiFi: pristupovy bod 30 min bez obsluhy, restartuji");
-    Serial.flush();
+    SerialOut.println("WiFi: pristupovy bod 30 min bez obsluhy, restartuji");
+    SerialOut.flush();
     delay(200);
-    ESP.restart();
+    Reboot_Now(RB_AP_IDLE);
   }
   if ((long)(now - s_apNextRetry) < 0) return;
   s_apNextRetry = now + WIFI_AP_RETRY_MS;
@@ -200,12 +202,17 @@ static void apUpkeep() {
   Watchdog_Feed();
   if (!seen) { WiFi.mode(WIFI_AP); return; }
 
-  Serial.println("WiFi: ulozena sit je zpet v dosahu, pripojuji");
+  SerialOut.println("WiFi: ulozena sit je zpet v dosahu, pripojuji");
   if (connectAny(true, -1, true)) return;
   startAP();                                      // not this time - QR back up
 }
 
 void WiFi_Begin() {
+  // 1.0.1: the WiFi driver must not keep its own copy of the network in NVS.
+  // The networks live in Settings and every connection is made from there, so
+  // that copy is never read - but writing it on every WiFi.begin() is a flash
+  // write, and during a flash write the display's interrupts stop for a moment.
+  WiFi.persistent(false);
   if (Settings_HasWifi() && connectAny(true, -1, false)) return;
   startAP();
 }
@@ -238,7 +245,7 @@ void WiFi_Loop() {
     for (int i = 0; i < WIFI_SLOTS; i++)
       if (i != s_slot && *Settings_WifiSsid((uint8_t)i)) others++;
     if (others > 0) {
-      Serial.println("WiFi: zkousim ostatni ulozene site");
+      SerialOut.println("WiFi: zkousim ostatni ulozene site");
       if (connectAny(false, -1, true)) return;
     }
     s_lostSince = millis();                // another full wait before the next round
@@ -247,7 +254,7 @@ void WiFi_Loop() {
 
   if (now - s_lastReconnect < 15000) return;
   s_lastReconnect = now;
-  Serial.println("WiFi: spojeni ztraceno, zkousim znovu");
+  SerialOut.println("WiFi: spojeni ztraceno, zkousim znovu");
   WiFi.reconnect();
 }
 

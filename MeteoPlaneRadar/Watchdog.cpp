@@ -8,6 +8,7 @@
 //  Board:   Waveshare ESP32-S3-Touch-LCD-2.1 (round 480x480 display, ST7701)
 // =============================================================================
 #include "Watchdog.h"
+#include "SerialOut.h"
 #include "esp_task_wdt.h"
 
 static bool s_subscribed = false;
@@ -28,7 +29,7 @@ void Watchdog_Begin() {
   if (esp_task_wdt_add(NULL) == ESP_OK) s_subscribed = true;
   Watchdog_LoopStart();
   if (const char* w = Watchdog_StuckWhat())
-    Serial.printf("WATCHDOG: minuly restart po zaseknuti (%s)\n", w);
+    SerialOut.printf("WATCHDOG: minuly restart po zaseknuti (%s)\n", w);
 }
 
 void Watchdog_Feed() {
@@ -60,7 +61,7 @@ void Watchdog_PollFeed(const char* what) {
   strncpy(s_stuckWhat, (what && *what) ? what : "?", sizeof(s_stuckWhat) - 1);
   s_stuckWhat[sizeof(s_stuckWhat) - 1] = '\0';
   s_stuckMagic = STUCK_MAGIC;
-  Serial.printf("WATCHDOG: smycka visi %lu s (%s), nechavam restartovat\n",
+  SerialOut.printf("WATCHDOG: smycka visi %lu s (%s), nechavam restartovat\n",
                 (millis() - s_passStart) / 1000UL, s_stuckWhat);
 }
 

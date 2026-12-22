@@ -5,6 +5,7 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "Route.h"
+#include "SerialOut.h"
 #include "Config.h"
 #include "NetSink.h"
 #include "RouteGeo.h"
@@ -280,7 +281,7 @@ static Res askLol(Entry* e, int* httpCode) {
   const int code = getJson(url, filter, doc);
   *httpCode = code;
   if (code != HTTP_CODE_OK) {
-    Serial.printf("TRASA %s: adsb.lol selhal (%d)\n", e->key, code);
+    SerialOut.printf("TRASA %s: adsb.lol selhal (%d)\n", e->key, code);
     return RES_FAIL;
   }
 
@@ -289,7 +290,7 @@ static Res askLol(Entry* e, int* httpCode) {
   // default has to be false - or an unknown route would pass as plausible.
   const bool plausible = doc["plausible"] | false;
   if (strcmp(codes, "unknown") == 0 || !plausible) {
-    Serial.printf("TRASA %s: adsb.lol - %s\n", e->key,
+    SerialOut.printf("TRASA %s: adsb.lol - %s\n", e->key,
                   strcmp(codes, "unknown") == 0 ? "neni v databazi" : "neverohodna k poloze");
     return RES_NONE;
   }
@@ -311,7 +312,7 @@ static Res askLol(Entry* e, int* httpCode) {
   airportLabel(e->info.from, sizeof(e->info.from), aps[best]);
   airportLabel(e->info.to,   sizeof(e->info.to),   aps[best + 1]);
   if (!e->info.from[0] && !e->info.to[0]) return RES_NONE;
-  Serial.printf("TRASA %s: adsb.lol %s -> %s (%s, usek %d/%d)\n", e->key,
+  SerialOut.printf("TRASA %s: adsb.lol %s -> %s (%s, usek %d/%d)\n", e->key,
                 e->info.from[0] ? e->info.from : "?", e->info.to[0] ? e->info.to : "?",
                 codes, best + 1, n - 1);
   return RES_OK;
@@ -342,11 +343,11 @@ static Res askDb(Entry* e, int* httpCode) {
   const int code = getJson(url, filter, doc);
   *httpCode = code;
   if (code == 404) {                       // {"response":"unknown callsign"}
-    Serial.printf("TRASA %s: adsbdb - neni v databazi\n", e->key);
+    SerialOut.printf("TRASA %s: adsbdb - neni v databazi\n", e->key);
     return RES_NONE;
   }
   if (code != HTTP_CODE_OK) {
-    Serial.printf("TRASA %s: adsbdb selhal (%d)\n", e->key, code);
+    SerialOut.printf("TRASA %s: adsbdb selhal (%d)\n", e->key, code);
     return RES_FAIL;
   }
   JsonVariantConst o = doc["response"]["flightroute"]["origin"];
@@ -356,13 +357,13 @@ static Res askDb(Entry* e, int* httpCode) {
   const float dLat = d["latitude"] | NAN, dLon = d["longitude"] | NAN;
   if (isnan(oLat) || isnan(oLon) || isnan(dLat) || isnan(dLon)) return RES_NONE;
   if (!RouteGeo_Plausible(s_wantLat, s_wantLon, oLat, oLon, dLat, dLon)) {
-    Serial.printf("TRASA %s: adsbdb - trasa nesedi k poloze letadla\n", e->key);
+    SerialOut.printf("TRASA %s: adsbdb - trasa nesedi k poloze letadla\n", e->key);
     return RES_NONE;
   }
   dbLabel(e->info.from, sizeof(e->info.from), o);
   dbLabel(e->info.to,   sizeof(e->info.to),   d);
   if (!e->info.from[0] && !e->info.to[0]) return RES_NONE;
-  Serial.printf("TRASA %s: adsbdb %s -> %s\n", e->key, e->info.from, e->info.to);
+  SerialOut.printf("TRASA %s: adsbdb %s -> %s\n", e->key, e->info.from, e->info.to);
   return RES_OK;
 }
 
@@ -405,7 +406,7 @@ void Route_Tick() {
     asked2 = true;
     if (r == RES_FAIL) {
       Settings_SetRouteSrc(second);      // the active one is down: switch
-      Serial.printf("TRASA: %s nefunguje, aktivni je ted %s\n", srcName(first), srcName(second));
+      SerialOut.printf("TRASA: %s nefunguje, aktivni je ted %s\n", srcName(first), srcName(second));
       r = r2;
       used = second;
     } else if (r2 == RES_OK) {           // active had no route, the other one has
@@ -437,4 +438,52 @@ void Route_Tick() {
   }
   e->state = (r == RES_OK) ? ROUTE_OK : ROUTE_NONE;
   e->stamp = millis();   // od ted bezi platnost, viz expired()
+}
+
+
+// --- One route on demand, for a phone notification (see Route.h) ------------
+RouteState Route_Lookup(const char* callsign, float lat, float lon, RouteInfo* out) {
+  char key[12] = "";
+  if (callsign) strncpy(key, callsign, sizeof(key) - 1);
+  trim(key);
+  if (!callsignSane(key)) return ROUTE_NONE;
+  Entry* e = find(key);
+  if (e && expired(e)) { *e = Entry(); e = nullptr; }
+  if (e && (e->state == ROUTE_OK || e->state == ROUTE_NONE)) {
+    if (e->state == ROUTE_OK && out) *out = e->info;
+    return e->state;
+  }
+  if (WiFi.status() != WL_CONNECTED) return ROUTE_WAIT;
+  if (!Net_HeapOk("ROUTE")) return ROUTE_WAIT;
+
+  // askLol()/askDb() read the wanted key and position from the module state -
+  // borrow it for this one question and put the display's back afterwards.
+  char  saveKey[sizeof(s_wantKey)];
+  memcpy(saveKey, s_wantKey, sizeof(saveKey));
+  const float saveLat = s_wantLat, saveLon = s_wantLon;
+  strncpy(s_wantKey, key, sizeof(s_wantKey) - 1);
+  s_wantKey[sizeof(s_wantKey) - 1] = '\0';
+  s_wantLat = lat;
+  s_wantLon = lon;
+  if (!e) e = insert(key);
+
+  const uint8_t first  = Settings_RouteSrc();
+  const uint8_t second = first == ROUTE_SRC_DB ? ROUTE_SRC_LOL : ROUTE_SRC_DB;
+  int c1 = 0, c2 = 0;
+  Res r = ask(first, e, &c1);
+  if (r != RES_OK) {
+    const Res r2 = ask(second, e, &c2);
+    if (r2 == RES_OK || r == RES_FAIL) r = r2;
+  }
+
+  memcpy(s_wantKey, saveKey, sizeof(s_wantKey));
+  s_wantLat = saveLat;
+  s_wantLon = saveLon;
+
+  if (r == RES_FAIL) { *e = Entry(); return ROUTE_NONE; }
+  e->state = (r == RES_OK) ? ROUTE_OK : ROUTE_NONE;
+  e->stamp = millis();
+  if (strcmp(key, s_wantKey) == 0) { s_pending = false; s_changed = true; }  // the display wanted it too
+  if (e->state == ROUTE_OK && out) *out = e->info;
+  return e->state;
 }

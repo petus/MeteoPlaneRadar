@@ -111,7 +111,12 @@ uint8_t  Settings_DotsHideSec();
 void     Settings_SetDotsHideSec(uint8_t s);
 
 // --- Weather radar ----------------------------------------------------------
-uint8_t Settings_RadarSource();            // RADAR_SRC_CHMU / _RAINVIEWER / _CHMU_MASKED
+// The source in use: RADAR_SRC_AUTO is resolved by the location (CHMU inside
+// its coverage, RainViewer outside), so callers only ever see CHMU / RAINVIEWER
+// / CHMU_MASKED.
+uint8_t Settings_RadarSource();
+// What the user chose, RADAR_SRC_AUTO included (web, export).
+uint8_t Settings_RadarSourceSet();
 void    Settings_SetRadarSource(uint8_t s);
 
 // --- Storm watch (0.8.0) ----------------------------------------------------
@@ -134,6 +139,56 @@ uint16_t Settings_PlaneAlertKm();
 void     Settings_SetPlaneAlertKm(uint16_t km);
 uint16_t Settings_PlaneAlertSec();
 void     Settings_SetPlaneAlertSec(uint16_t s);
+// Military aircraft: an alert of their own (works without PlaneAlert), with its
+// own radius. Uses PlaneAlertSec / mode like the ordinary alert.
+bool     Settings_MilAlert();
+void     Settings_SetMilAlert(bool on);
+uint16_t Settings_MilAlertKm();
+void     Settings_SetMilAlertKm(uint16_t km);
+// Airports on the aircraft map: 0 off, 1 large + medium, 2 also small airfields.
+uint8_t  Settings_Airports();
+void     Settings_SetAirports(uint8_t v);
+// Ask GitHub now and then whether a newer firmware is out (only a notice).
+// Push notifications through ntfy (Notify.h): on/off, server, topic, and which
+// events. The topic is the only secret - it never goes into the export file.
+bool        Settings_NtfyOn();
+void        Settings_SetNtfyOn(bool on);
+const char* Settings_NtfyServer();               // "https://ntfy.sh" by default
+void        Settings_SetNtfyServer(const char* s);
+const char* Settings_NtfyTopic();                // "" = not set
+void        Settings_SetNtfyTopic(const char* t);
+// 1.0.1: a name put in front of every notification title ("Obývák: …"), for
+// people with more than one device on the same topic. "" = none.
+const char* Settings_NtfyName();
+void        Settings_SetNtfyName(const char* n);
+bool        Settings_NtfyPlane();                // aircraft nearby / window
+bool        Settings_NtfyMil();                  // military aircraft
+bool        Settings_NtfyStorm();                // storm coming
+bool        Settings_NtfyPrint();                // print finished / failed / paused
+bool        Settings_NtfyFw();                   // new firmware
+void        Settings_SetNtfyFlag(uint8_t bit, bool on);   // NTFY_F_*
+const char* Settings_NtfyFwSeen();               // last version already announced
+void        Settings_SetNtfyFwSeen(const char* v);
+#define NTFY_F_PLANE  0x01
+#define NTFY_F_MIL    0x02
+#define NTFY_F_STORM  0x04
+#define NTFY_F_PRINT  0x08
+#define NTFY_F_FW     0x10
+#define NTFY_F_ALL    0x1F
+// The onboard buzzer (Buzzer.h): on/off and which events beep. Off by default.
+bool        Settings_BeepOn();
+void        Settings_SetBeepOn(bool on);
+bool        Settings_BeepFlag(uint8_t bit);      // BEEP_F_*
+void        Settings_SetBeepFlag(uint8_t bit, bool on);
+#define BEEP_F_PLANE      0x01
+#define BEEP_F_MIL        0x02
+#define BEEP_F_SQUAWK     0x04
+#define BEEP_F_STORM      0x08
+#define BEEP_F_PRINT_OK   0x10
+#define BEEP_F_PRINT_FAIL 0x20
+#define BEEP_F_DEFAULT    0x3E   // everything but the ordinary nearby aircraft
+bool     Settings_FwCheck();
+void     Settings_SetFwCheck(bool on);
 // 0.9.9: what the alert shows. The detail at once (default, as before 0.9.8),
 // the radar first with the aircraft marked and then its detail, or the radar
 // only. 0.9.8 had the first and the last as a checkbox ("paDet").

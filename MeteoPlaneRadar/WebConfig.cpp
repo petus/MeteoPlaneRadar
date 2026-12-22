@@ -5,6 +5,8 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "WebConfig.h"
+#include "SerialOut.h"
+#include "Reboot.h"
 #include "WebPage.h"
 #include "ScreenPlanes.h"
 #include "ScreenWeather.h"
@@ -16,6 +18,9 @@
 #include "Lang.h"
 #include "Net.h"
 #include "Forecast.h"
+#include "FwCheck.h"
+#include "Notify.h"
+#include "Buzzer.h"
 #include "Energy.h"
 #include "NightMode.h"
 #include "UI.h"
@@ -107,7 +112,7 @@ static bool pendDiffers() {
   JsonObjectConst p = s_pend.as<JsonObjectConst>();
   if (!p["lat"].isNull() && fabs(p["lat"].as<double>() - Settings_Lat()) > 1e-6) return true;
   if (!p["lon"].isNull() && fabs(p["lon"].as<double>() - Settings_Lon()) > 1e-6) return true;
-  if (!p["radarSrc"].isNull() && p["radarSrc"].as<uint8_t>() != Settings_RadarSource()) return true;
+  if (!p["radarSrc"].isNull() && p["radarSrc"].as<uint8_t>() != Settings_RadarSourceSet()) return true;
   JsonObjectConst scr = p["screens"];
   if (!scr.isNull())
     for (auto& m : SCR_KEYS) {
@@ -149,11 +154,11 @@ static void applyPending() {
     // do the obvious thing and say so in the log.
     if (!Energy_PriceInArea() && Settings_ScreenEnabled(SCREEN_PRICE_I)) {
       Settings_SetScreenEnabled(SCREEN_PRICE_I, false);
-      Serial.println("Poloha mimo CR: vypinam obrazovku s cenou elektriny");
+      SerialOut.println("Poloha mimo CR: vypinam obrazovku s cenou elektriny");
     }
     if (!Energy_MixInArea() && Settings_ScreenEnabled(SCREEN_MIX_I)) {
       Settings_SetScreenEnabled(SCREEN_MIX_I, false);
-      Serial.println("Poloha mimo Evropu: vypinam obrazovku s vyrobou");
+      SerialOut.println("Poloha mimo Evropu: vypinam obrazovku s vyrobou");
     }
     // Still on the Czech default after moving abroad? Europe as a whole is a
     // better guess than a country the user does not live in. An explicit choice
@@ -161,7 +166,7 @@ static void applyPending() {
     if (!Energy_PriceInArea() && Energy_MixInArea() &&
         !strcmp(Settings_MixCountry(), MIX_COUNTRY_DEFAULT)) {
       Settings_SetMixCountry("eu");
-      Serial.println("Poloha mimo CR: mix prepnut na celou Evropu");
+      SerialOut.println("Poloha mimo CR: mix prepnut na celou Evropu");
     }
   }
   // These reach too far into cached state (decoded radar frames, allocated
@@ -223,6 +228,7 @@ static void handleGetConfig() {
   }
   pendOverlay(o);
   o["version"] = FW_VERSION;
+  if (FwCheck_Newer()) { o["fwLatest"] = FwCheck_Newer(); o["fwUrl"] = FwCheck_Url(); }
   o["apMode"]  = s_apMode;
   o["ip"]      = s_apMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
   sendJson(200, doc);
@@ -389,6 +395,7 @@ static void handleStatus() {
   Status_Text(ST_FX, b, sizeof(b));       doc["fx"] = b;          // 0.9.6
   Status_Text(ST_CRYPTO, b, sizeof(b));   doc["crypto"] = b;      // 0.9.7
   Status_Text(ST_ROUTE, b, sizeof(b));    doc["route"] = b;       // 0.9.7
+  Notify_Status(b, sizeof(b));            doc["ntfy"] = b;
   PrintWatch_StatusText(b, sizeof(b));    doc["printWatch"] = b;
   {
     PrintInfo pi;
@@ -457,6 +464,7 @@ static void handleHa() {
   if (Forecast_CurrentValid()) {
     doc["temperature"]  = roundf(Forecast_CurrentTemp() * 10) / 10;
     doc["wind_kmh"]     = roundf(Forecast_CurrentWind() * 10) / 10;
+    if (Forecast_CurrentWindDir() >= 0) doc["wind_dir"] = Forecast_CurrentWindDir(); else doc["wind_dir"] = nullptr;
     doc["precip_mm"]    = roundf(Forecast_CurrentPrecip() * 10) / 10;
     doc["weather_code"] = Forecast_CurrentCode();
   } else {
@@ -632,6 +640,7 @@ static void sendExport(bool secrets) {
   JsonObject o = doc.to<JsonObject>();
   Settings_ToJson(o);
   o["version"] = FW_VERSION;
+  o.remove("ntfyTopic");   // the topic is the only key to the notifications
   // Never in it: the WiFi passwords and the admin password. A backup file ends
   // up in a download folder, in an email, in a support ticket.
   // The printer's secrets only when the user asked for them (0.9.0).
@@ -691,12 +700,29 @@ static void handlePassword() {
                                          : "{\"ok\":true,\"hasPassword\":false}");
 }
 
+// The test button for phone notifications. Sends at once and says how it went.
+// The test button for the buzzer - always beeps once.
+static void handleBeepTest() {
+  Buzzer_Alert(BZ_TEST);
+  s_srv.send(200, "application/json", "{\"ok\":true}");
+}
+
+// No admin password: the button sits on the Notifications tab, the password
+// field on the System tab, and changing the settings themselves needs none
+// either - a test message to the user's own topic is no more than that.
+static void handleNtfyTest() {
+  const int code = Notify_TestNow();
+  char out[48];
+  snprintf(out, sizeof(out), "{\"ok\":%s,\"code\":%d}", code == 200 ? "true" : "false", code);
+  s_srv.send(200, "application/json", out);
+}
+
 static void handleReboot() {
   // 0.9.8: "Restart now" on the page - what was held back goes in first.
-  if (s_pendOn) { applyPending(); Serial.println("Nastaveni zmeneno, restartuji na zadost"); }
+  if (s_pendOn) { applyPending(); SerialOut.println("Nastaveni zmeneno, restartuji na zadost"); }
   s_srv.send(200, "application/json", "{\"ok\":true}");
   delay(200);
-  ESP.restart();
+  Reboot_Now(RB_SETTINGS);
 }
 
 static void handleReset() {
@@ -706,7 +732,7 @@ static void handleReset() {
   s_srv.send(200, "application/json", "{\"ok\":true}");
   delay(200);
   Settings_ClearAll();
-  ESP.restart();
+  Reboot_Now(RB_FACTORY);
 }
 
 // Captive portal: whatever the phone asks for, hand it the setup page. Without
@@ -847,7 +873,7 @@ static void handleUpdateUpload() {
       s_updOk = false;
       s_updErr = "";
       if (!updateAuthed()) { s_updErr = "auth"; return; }
-      Serial.printf("OTA: %s\n", up.filename.c_str());
+      SerialOut.printf("OTA: %s\n", up.filename.c_str());
       otaStart();
       // The browser does not announce the image size up front, so let Update
       // take the whole free OTA slot.
@@ -872,7 +898,7 @@ static void handleUpdateUpload() {
       if (s_updErr.length()) return;
       if (Update.end(true)) {
         s_updOk = true;
-        Serial.printf("OTA: hotovo, %u B\n", (unsigned)up.totalSize);
+        SerialOut.printf("OTA: hotovo, %u B\n", (unsigned)up.totalSize);
         otaEnd(true);
       } else {
         s_updErr = Update.errorString();
@@ -896,7 +922,7 @@ static void handleUpdateDone() {
   if (s_updOk) {
     s_srv.send(200, "text/plain", "OK");
     delay(400);
-    ESP.restart();
+    Reboot_Now(RB_UPDATE);
     return;
   }
   s_srv.send(500, "text/plain", s_updErr.length() ? s_updErr : String("update failed"));
@@ -920,7 +946,7 @@ void WebConfig_Begin(bool apMode) {
     } else {
       s_dns.stop();
       if (MDNS.begin(WEB_HOSTNAME)) MDNS.addService("http", "tcp", WEB_PORT);
-      Serial.printf("Web: http://%s.local/ nebo http://%s/\n",
+      SerialOut.printf("Web: http://%s.local/ nebo http://%s/\n",
                     WEB_HOSTNAME, WiFi.localIP().toString().c_str());
     }
     return;
@@ -942,6 +968,8 @@ void WebConfig_Begin(bool apMode) {
   s_srv.on("/api/import", HTTP_POST, handleImport);
   s_srv.on("/api/password", HTTP_POST, handlePassword);
   s_srv.on("/api/reboot", HTTP_POST, handleReboot);
+  s_srv.on("/api/ntfytest", HTTP_POST, handleNtfyTest);
+  s_srv.on("/api/beeptest", HTTP_POST, handleBeepTest);
   s_srv.on("/api/reset", HTTP_POST, handleReset);
   // The update page authenticates with HTTP Basic when a password is set. See
   // the note in Settings.h about why the password is stored in the clear.
@@ -955,14 +983,14 @@ void WebConfig_Begin(bool apMode) {
   if (apMode) {
     s_dns.setErrorReplyCode(DNSReplyCode::NoError);
     s_dns.start(53, "*", WiFi.softAPIP());
-    Serial.printf("Web: portal na http://%s/\n", WiFi.softAPIP().toString().c_str());
+    SerialOut.printf("Web: portal na http://%s/\n", WiFi.softAPIP().toString().c_str());
   } else {
     if (MDNS.begin(WEB_HOSTNAME)) {
       MDNS.addService("http", "tcp", WEB_PORT);
-      Serial.printf("Web: http://%s.local/ nebo http://%s/\n",
+      SerialOut.printf("Web: http://%s.local/ nebo http://%s/\n",
                     WEB_HOSTNAME, WiFi.localIP().toString().c_str());
     } else {
-      Serial.printf("Web: http://%s/  (mDNS se nespustilo)\n",
+      SerialOut.printf("Web: http://%s/  (mDNS se nespustilo)\n",
                     WiFi.localIP().toString().c_str());
     }
   }
@@ -973,7 +1001,7 @@ void WebConfig_Loop() {
   if (s_apMode) s_dns.processNextRequest();
   s_srv.handleClient();
   if (s_pendOn && millis() - s_pendAt >= RESTART_DELAY_MS) {
-    Serial.println("Nastaveni ceka na restart 2 min, restartuji");
+    SerialOut.println("Nastaveni ceka na restart 2 min, restartuji");
     applyPending();
   }
 }

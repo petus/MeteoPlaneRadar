@@ -20,7 +20,11 @@
 #define EXIO_LCD_RST   1
 #define EXIO_TOUCH_RST 2
 #define EXIO_LCD_CS    3
-#define EXIO_LCD_PWR   8
+// EXIO8 is the onboard buzzer (Waveshare: "Buzzer_Control EXIO8"), not LCD
+// power - the old name came from the vendor demo, which only ever switched it
+// off. High = sound (active buzzer), see Buzzer.h.
+#define EXIO_BUZZER    8
+#define EXIO_LCD_PWR   EXIO_BUZZER   // old name, kept so nothing else breaks
 
 void     TCA9554_Init();                       // all EXIO pins as outputs
 bool     TCA9554_SetPin(uint8_t pin, bool high);   // false = the I2C write failed

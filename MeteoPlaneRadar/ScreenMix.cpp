@@ -6,6 +6,7 @@
 //  Board:   Waveshare ESP32-S3-Touch-LCD-2.1 (round 480x480 display, ST7701)
 // =============================================================================
 #include "ScreenMix.h"
+#include "SerialOut.h"
 #include "Energy.h"
 #include "Settings.h"
 #include "Outside.h"
@@ -486,7 +487,7 @@ static void drawSampleTime() {
   // that still does not fit now says so on the serial console instead of
   // vanishing without trace.
   if (!fitsInDisc(line, 2, TIME_Y)) {
-    Serial.printf("MIX: cas vzorku \"%s\" se nevejde do kruhu, vynechavam\n", line);
+    SerialOut.printf("MIX: cas vzorku \"%s\" se nevejde do kruhu, vynechavam\n", line);
     return;
   }
   Layout_ReserveTextCentered(line, 2, MCX, TIME_Y);

@@ -37,14 +37,17 @@ static void remember(const char* hex) {
   s_seenPos = (s_seenPos + 1) % PLANE_ALERT_MEMORY;
 }
 
-// The radius worth asking for: the alert circle, or the window if it reaches
-// further.
-static float watchRadiusKm() {
+// The near circle: the alert radius, or the window if it reaches further.
+static float nearRadiusKm() {
   float r = (float)Settings_PlaneAlertKm();
   if (Settings_WindowOn() && Settings_WindowKm() > r) r = (float)Settings_WindowKm();
   if (r < 5.0f) r = 5.0f;
   return r;
 }
+
+// The wide circle for military aircraft has a clock of its own (see
+// MIL_WATCH_PERIOD_MS): asked for every 30 s, not with every near poll.
+static unsigned long s_nextWide = 15000;
 
 // The same rule the map uses for its filters (ScreenPlanes passesFilter), so
 // what is hidden there does not pop up here.
@@ -58,17 +61,34 @@ static bool passes(const Aircraft& a) {
 
 void PlaneWatch_Tick(bool planesShowing) {
   const bool alert = Settings_PlaneAlert();
-  const bool ha = Settings_HaEnabled();
-  if (!alert && !ha) return;
+  const bool mil   = Settings_MilAlert();
+  const bool ha    = Settings_HaEnabled();
+  if (!alert && !mil && !ha) return;
   if (planesShowing) return;                        // the screen fetches itself
   const unsigned long now = millis();
-  if ((long)(now - s_next) < 0) return;
-  if (WiFi.status() != WL_CONNECTED) { s_next = now + PLANE_WATCH_PERIOD_MS; return; }
 
-  const float r = watchRadiusKm();
+  const float nearR = nearRadiusKm();
+  const float milR  = mil ? (float)Settings_MilAlertKm() : 0.0f;
+  // A military circle no wider than the near one simply rides along with it.
+  const bool wideWanted = mil && milR > nearR;
+  const bool nearWanted = alert || ha || (mil && !wideWanted);
+  const bool nearDue = nearWanted && (long)(now - s_next) >= 0;
+  const bool wideDue = wideWanted && (long)(now - s_nextWide) >= 0;
+  if (!nearDue && !wideDue) return;
+  if (WiFi.status() != WL_CONNECTED) {
+    s_next = s_nextWide = now + PLANE_WATCH_PERIOD_MS;
+    return;
+  }
+
+  const float r = wideDue ? milR : nearR;
   const bool ok = ADSB_Fetch(Settings_Lat(), Settings_Lon(), r);
-  const unsigned long period = alert ? PLANE_WATCH_PERIOD_MS : PLANE_WATCH_HA_PERIOD_MS;
-  s_next = millis() + (ok ? period : period * 2);
+  const unsigned long period = alert ? PLANE_WATCH_PERIOD_MS
+                             : ha    ? PLANE_WATCH_HA_PERIOD_MS
+                             :         MIL_WATCH_PERIOD_MS;
+  const unsigned long t = millis();
+  if (wideDue) s_nextWide = t + (ok ? MIL_WATCH_PERIOD_MS : MIL_WATCH_PERIOD_MS * 2);
+  // The wide circle contains the near one, so either fetch counts as a near poll.
+  s_next = t + (ok ? period : period * 2);
   if (ok) Status_Set(ST_PLANEWATCH, "OK, %d do %.0f km", ADSB_Count(), r);
   else    Status_Set(ST_PLANEWATCH, "ceka (pauza %lu s)", ADSB_PauseLeftMs() / 1000UL);
 }
@@ -110,8 +130,10 @@ int PlaneWatch_Best(float* kmOut, float* brgOut, bool* winOut) {
   return -1;
 }
 
-bool PlaneWatch_Take(char* hex, size_t hexCap, float* km, bool* inWindow) {
-  if (!Settings_PlaneAlert()) return false;
+bool PlaneWatch_Take(char* hex, size_t hexCap, float* km, bool* inWindow, bool* military) {
+  const bool normal = Settings_PlaneAlert(), mil = Settings_MilAlert();
+  if (military) *military = false;
+  if (!normal && !mil) return false;
   // An aircraft from data a minute old is no longer where the list says - an
   // alert would point at an empty patch of sky.
   if (ADSB_DataStale()) return false;
@@ -122,6 +144,29 @@ bool PlaneWatch_Take(char* hex, size_t hexCap, float* km, bool* inWindow) {
   const float winHalf = Settings_WindowWidth() * 0.5f;
   const float winAz = (float)Settings_WindowAz();
   const float nearKm = (float)Settings_PlaneAlertKm();
+  const float milKm = (float)Settings_MilAlertKm();
+
+  // A military aircraft within its own radius goes first.
+  if (mil) {
+    int bm = -1; float bmKm = 1e9f;
+    for (int i = 0; i < n; i++) {
+      const Aircraft& a = list[i];
+      if (!a.military || a.onGround || !a.hex[0] || seenRecently(a.hex)) continue;
+      float d, brg;
+      Geo_DistBearing(Settings_Lat(), Settings_Lon(), a.lat, a.lon, &d, &brg);
+      if (d <= milKm && d < bmKm) { bm = i; bmKm = d; }
+    }
+    if (bm >= 0) {
+      strncpy(hex, list[bm].hex, hexCap - 1);
+      hex[hexCap - 1] = '\0';
+      if (km) *km = bmKm;
+      if (inWindow) *inWindow = false;
+      if (military) *military = true;
+      remember(list[bm].hex);
+      return true;
+    }
+  }
+  if (!normal) return false;
 
   // Same priority as PlaneWatch_Best(), but skipping what was already shown -
   // otherwise one aircraft parked in the window would block every other one.

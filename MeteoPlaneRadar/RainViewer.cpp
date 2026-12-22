@@ -5,6 +5,7 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "RainViewer.h"
+#include "SerialOut.h"
 #include "Net.h"
 #include "Status.h"
 #include "Display_ST7701.h"
@@ -245,7 +246,7 @@ static bool fetchIndex(int wantFrames) {
   DeserializationError err = deserializeJson(doc, body,
                                              DeserializationOption::Filter(filter));
   body = String();
-  if (err) { Serial.printf("RAINVIEWER: JSON %s\n", err.c_str()); return false; }
+  if (err) { SerialOut.printf("RAINVIEWER: JSON %s\n", err.c_str()); return false; }
 
   const char* host = doc["host"] | "https://tilecache.rainviewer.com";
   strncpy(s_host, host, sizeof(s_host) - 1);
@@ -253,7 +254,7 @@ static bool fetchIndex(int wantFrames) {
 
   JsonArrayConst past = doc["radar"]["past"];
   if (past.isNull() || past.size() == 0) {
-    Serial.println("RAINVIEWER: zadne snimky v indexu");
+    SerialOut.println("RAINVIEWER: zadne snimky v indexu");
     return false;
   }
 
@@ -305,7 +306,7 @@ static void computeGrid() {
   s_tyN = ty1 - s_ty0 + 1;
   if (s_txN < 1) s_txN = 1;
   if (s_tyN < 1) s_tyN = 1;
-  Serial.printf("RainViewer: zoom %d, zvetseni %dx, %dx%d dlazdic, polomer %.0f km\n",
+  SerialOut.printf("RainViewer: zoom %d, zvetseni %dx, %dx%d dlazdic, polomer %.0f km\n",
                 s_zoom, s_scale, s_txN, s_tyN, s_effRadiusKm);
 }
 
@@ -334,7 +335,7 @@ static bool fetchOneTile(int frameIdx, int tileIdx) {
   s_dstFrame = s_fr[frameIdx].px;
 
   if (s_decoder.openRAM(s_png, s_pngLen, rvPngDraw) != PNG_SUCCESS) {
-    Serial.println("RAINVIEWER: dlazdice se neda dekodovat");
+    SerialOut.println("RAINVIEWER: dlazdice se neda dekodovat");
     return false;
   }
   s_decoder.decode(nullptr, 0);
@@ -358,7 +359,7 @@ void RainViewer_Begin(double lat, double lon, float radiusKm, int wantFrames) {
   int want = wantFrames;
   if (want > RV_ANIM_MAX) want = RV_ANIM_MAX;
   if (!ensureBuffers(want)) {
-    Serial.println("RAINVIEWER: nedostatek PSRAM na snimky");
+    SerialOut.println("RAINVIEWER: nedostatek PSRAM na snimky");
     s_state = RV_DONE;
     s_failed = true;
     return;
@@ -438,7 +439,7 @@ bool RainViewer_Step() {
         return false;
       }
       if (!ok) {
-        Serial.printf("RAINVIEWER: dlazdice %d snimku %d se nestahla ani na %d pokusu\n",
+        SerialOut.printf("RAINVIEWER: dlazdice %d snimku %d se nestahla ani na %d pokusu\n",
                       s_tilePos, f, RV_TILE_RETRY + 1);
         s_missed++;
       }
@@ -461,7 +462,7 @@ bool RainViewer_Step() {
           s_state = RV_DONE;
           s_readyN = s_frameN;
           Net_SessionEnd();
-          Serial.printf("RainViewer: %d snimku, zoom %d, polomer %.0f km, %d dlazdic chybi\n",
+          SerialOut.printf("RainViewer: %d snimku, zoom %d, polomer %.0f km, %d dlazdic chybi\n",
                         s_frameN, s_zoom, s_effRadiusKm, s_missed);
           if (s_missed) Status_Set(ST_RADAR, "RainViewer: %d snimku, %d dlazdic chybi",
                                    s_frameN, s_missed);

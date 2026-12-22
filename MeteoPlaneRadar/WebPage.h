@@ -75,6 +75,8 @@ button:disabled{cursor:default}
 .abgrid label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut);min-width:0}
 .abgrid input[type=number]{width:100%;min-width:0;flex:none}
 input[type=file]{max-width:100%}
+.row input.wide{flex:1 1 100%;width:100%;max-width:none;min-width:0;box-sizing:border-box}
+input.mono{font-family:ui-monospace,Consolas,monospace;letter-spacing:0}
 #iconLegend .chk{flex-wrap:nowrap}
 .row.crow{flex-wrap:nowrap}
 .row.crow label{flex:1 1 auto;min-width:0}
@@ -119,6 +121,7 @@ td:first-child{color:var(--mut);width:50%}
   <button data-tab="tPrint"  data-i18n="tabPrint">Tiskárna</button>
   <button data-tab="tFx"     data-i18n="tabFx">Kurzy &amp; Krypto</button>
   <button data-tab="tHa"     data-i18n="tabHa">Home Assistant</button>
+  <button data-tab="tNtf"    data-i18n="tabNtf">Notifikace</button>
   <button data-tab="tSys"    data-i18n="tabSys">Systém</button>
 </nav>
 
@@ -193,7 +196,7 @@ td:first-child{color:var(--mut);width:50%}
       <label class="chk"><input type="checkbox" id="sMeteo"><span data-i18n="scrMeteo">Meteoradar</span></label>
       <label class="chk"><input type="checkbox" id="sForecast"><span data-i18n="scrForecast">Předpověď</span></label>
       <label class="chk"><input type="checkbox" id="sPrice"><span data-i18n="scrPrice">Cena elektřiny</span></label>
-      <label class="chk"><input type="checkbox" id="sMix"><span data-i18n="scrMix">Výroba ČR</span></label>
+      <label class="chk"><input type="checkbox" id="sMix"><span data-i18n="scrMix">Výroba elektřiny</span></label>
       <label class="chk"><input type="checkbox" id="sPrint"><span data-i18n="scrPrint">3D tisk</span></label>
       <label class="chk"><input type="checkbox" id="sFx"><span data-i18n="scrFx">Kurzy měn</span></label>
       <label class="chk"><input type="checkbox" id="sCrypto"><span data-i18n="scrCrypto">Kryptoměny</span></label>
@@ -309,6 +312,13 @@ td:first-child{color:var(--mut);width:50%}
     <p class="hint" data-i18n="planesViewHint"></p>
     <div class="row"><label class="chk"><input type="checkbox" id="showRoute"><span data-i18n="showRoute">Zobrazit trasu (odkud – kam) v detailu letadla</span></label></div>
     <p class="hint" data-i18n="showRouteHint"></p>
+    <div class="row"><label data-i18n="apts">Letiště na mapě</label>
+      <select id="airports">
+        <option value="0" data-i18n="apts0">Nezobrazovat</option>
+        <option value="1" data-i18n="apts1">Velká a střední</option>
+        <option value="2" data-i18n="apts2">I malá letiště</option>
+      </select></div>
+    <p class="hint" data-i18n="aptsHint"></p>
   </div>
 
   <div class="card">
@@ -351,6 +361,11 @@ td:first-child{color:var(--mut);width:50%}
       <p class="hint" data-i18n="paModeHint"></p>
     </div>
     <p class="hint" data-i18n="paHint"></p>
+    <div class="row"><label class="chk"><input type="checkbox" id="milAlert"><span data-i18n="milAlert">Upozornit na vojenská letadla</span></label></div>
+    <div class="dep" data-dep="milAlert">
+      <div class="row"><label data-i18n="milKm">Do vzdálenosti (km)</label><input type="number" id="milAlertKm" min="5" max="200" step="5"></div>
+    </div>
+    <p class="hint" data-i18n="milHint"></p>
   </div>
 
   <div class="card">
@@ -367,12 +382,13 @@ td:first-child{color:var(--mut);width:50%}
     <h2 data-i18n="radar">Meteoradar</h2>
     <div class="row"><label data-i18n="radarSrc">Zdroj dat</label>
       <select id="radarSrc">
+        <option value="3" data-i18n="srcAuto">Automaticky (ČHMÚ v ČR, jinde RainViewer)</option>
         <option value="0" data-i18n="srcChmu">ČHMÚ (ostřejší, jen ČR)</option>
         <option value="2" data-i18n="srcChmuM">ČHMÚ masked (jen srážky dopadající na zem)</option>
         <option value="1" data-i18n="srcRv">RainViewer (Evropa i svět)</option>
       </select></div>
     <p class="hint" data-i18n="srcDiff"></p>
-    <p class="hint" data-i18n="radarHint">Mimo ČR nemá ČHMÚ data a obrazovka zůstane prázdná — použijte RainViewer.</p>
+    <p class="hint" data-i18n="radarHint">Mimo ČR nemá ČHMÚ data a obrazovka by zůstala prázdná. Volba Automaticky podle polohy vybere ČHMÚ, nebo RainViewer.</p>
     <p class="hint" data-i18n="restartHint"></p>
     <div class="row"><label class="chk"><input type="checkbox" id="meteoLegend"><span data-i18n="mtLegend">Zobrazit legendu (dBZ / mm/h)</span></label></div>
     <p class="hint" data-i18n="mtLegendHint">Legenda zabírá levý okraj mapy. Když stupnici znáte, dá se skrýt a je vidět víc území.</p>
@@ -402,7 +418,7 @@ td:first-child{color:var(--mut);width:50%}
   </div>
 
   <div class="card" id="cardMix">
-    <h2 data-i18n="energyMix">Výroba ČR</h2>
+    <h2 data-i18n="energyMix">Výroba elektřiny</h2>
     <div class="row"><label data-i18n="mixCountry">Země</label>
       <select id="mixCountry">
         <option value="eu">Celá Evropa</option>
@@ -450,7 +466,7 @@ td:first-child{color:var(--mut);width:50%}
     <div class="row"><label class="chk"><input type="checkbox" id="printOn"><span data-i18n="printOn">Hlídat 3D tiskárnu</span></label></div>
     <div class="dep" data-dep="printOn">
       <div class="row"><label data-i18n="printType">Typ</label>
-        <select id="printType"><option value="0">Prusa (PrusaLink)</option><option value="1">Klipper (Moonraker)</option></select></div>
+        <select id="printType"><option value="0">Prusa (PrusaLink)</option><option value="1">Klipper (Moonraker)</option><option value="2">OctoPrint</option></select></div>
       <div class="row"><label data-i18n="printHost">Adresa (IP)</label>
         <input type="text" id="printHost" placeholder="192.168.1.50" autocomplete="off" spellcheck="false"></div>
       <p class="hint" data-i18n="printHostHint"></p>
@@ -539,6 +555,44 @@ td:first-child{color:var(--mut);width:50%}
 </section>
 
 <!-- ================= SYSTÉM ================= -->
+<section id="tNtf" class="tab hide">
+  <div class="card">
+    <h2 data-i18n="ntfyHdr">Upozornění do mobilu (ntfy)</h2>
+    <div class="row"><label class="chk"><input type="checkbox" id="ntfyOn"><span data-i18n="ntfyOn">Posílat upozornění do mobilu</span></label></div>
+    <div class="dep" data-dep="ntfyOn">
+      <div class="row"><label data-i18n="ntfyTopic">Téma (topic)</label></div>
+      <div class="row"><input type="text" id="ntfyTopic" class="wide mono" maxlength="63" autocomplete="off" spellcheck="false"></div>
+      <div class="row"><label data-i18n="ntfyName">Název zařízení (nepovinné)</label></div>
+      <div class="row"><input type="text" id="ntfyName" class="wide" maxlength="31" autocomplete="off" data-i18n-ph="ntfyNamePh" placeholder="např. Obývák"></div>
+      <div class="row">
+        <button class="sec" onclick="ntfyGen()" data-i18n="ntfyGen">Vygenerovat téma</button>
+        <button class="sec" onclick="ntfyTest()" data-i18n="ntfyTest">Poslat zkušební zprávu</button></div>
+      <div class="row"><label data-i18n="ntfyServer">Server</label></div>
+      <div class="row"><input type="text" id="ntfyServer" class="wide mono" maxlength="95" placeholder="https://ntfy.sh" autocomplete="off" spellcheck="false"></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="ntfyPlane"><span data-i18n="ntfyPlane">Letadlo poblíž / ve výhledu z okna</span></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="ntfyMil"><span data-i18n="ntfyMil">Vojenské letadlo</span></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="ntfyStorm"><span data-i18n="ntfyStorm">Blíží se bouřka</span></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="ntfyPrint"><span data-i18n="ntfyPrint">3D tisk hotový / chyba / pauza</span></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="ntfyFw"><span data-i18n="ntfyFw">Nová verze firmwaru</span></label></div>
+    </div>
+    <p class="hint" data-i18n="ntfyHint"></p>
+  </div>
+  <div class="card">
+    <h2 data-i18n="bzHdr">Pípnutí (bzučák)</h2>
+    <div class="row"><label class="chk"><input type="checkbox" id="beepOn"><span data-i18n="bzOn">Pípnout při upozornění</span></label></div>
+    <div class="dep" data-dep="beepOn">
+      <div class="row"><label class="chk"><input type="checkbox" id="beepPlane"><span data-i18n="bzPlane">Letadlo poblíž / ve výhledu z okna (1× krátce)</span></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="beepMil"><span data-i18n="bzMil">Vojenské letadlo (2× krátce)</span></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="beepSquawk"><span data-i18n="bzSquawk">Nouzový kód 7500/7600/7700 (3× dlouze)</span></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="beepStorm"><span data-i18n="bzStorm">Blíží se bouřka (2× středně)</span></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="beepPrintOk"><span data-i18n="bzPrintOk">3D tisk hotový (1× dlouze)</span></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="beepPrintFail"><span data-i18n="bzPrintFail">3D tisk – chyba nebo pauza (3× dlouze)</span></label></div>
+    </div>
+    <div class="row"><button class="sec" onclick="beepTest()" data-i18n="bzTest">Zkusit pípnout</button></div>
+    <p class="hint" data-i18n="bzHint"></p>
+  </div>
+</section>
+
 <section id="tSys" class="tab hide">
   <div class="card">
     <h2 data-i18n="system">Systém</h2>
@@ -546,6 +600,8 @@ td:first-child{color:var(--mut);width:50%}
       <input type="password" id="adminPass" placeholder="•••" autocomplete="current-password"></div>
     <p class="hint" id="pwState"></p>
     <p class="hint" data-i18n="passHint"></p>
+    <div class="row"><label class="chk"><input type="checkbox" id="fwCheck"><span data-i18n="fwCheck">Hlídat novou verzi firmwaru (GitHub)</span></label></div>
+    <p class="hint" id="fwNew"></p>
     <div class="row" style="margin-top:12px">
       <button class="sec" onclick="location='/update'" data-i18n="fwUpdate">Aktualizace firmwaru</button>
       <button class="sec" onclick="exportCfg()" data-i18n="export">Export nastavení</button>
@@ -591,6 +647,7 @@ td:first-child{color:var(--mut);width:50%}
       <span data-i18n="srcCrypto">kryptoměny</span>: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data provided by CoinGecko</a> ·
       <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0) ·
       Natural Earth ·
+      <a href="https://ourairports.com/data/" target="_blank" rel="noopener">OurAirports</a> ·
       <a href="http://ip-api.com" target="_blank" rel="noopener">ip-api.com</a> ·
       <span data-i18n="srcNameDays">svátky</span>: <a href="https://github.com/OzzyCzech/namedays-cs" target="_blank" rel="noopener">namedays-cs</a> (Roman Ožana, MIT),
       <a href="https://github.com/jozefgrencik/slovak-name-days" target="_blank" rel="noopener">slovak-name-days</a> (Jozef Grenčík, MIT) ·
@@ -607,8 +664,8 @@ td:first-child{color:var(--mut);width:50%}
 <script>
 const D={
  cs:{tabCtl:"Ovládání",tabLoc:"Poloha",tabScr:"Obrazovky",tabLook:"Displej",tabClock:"Hodiny",tabMeteo:"Meteoradar",fontHdr:"Písmo",tabPlanes:"Letadla",tabEnergy:"Energie",
-  tabSys:"Systém",scrPrice:"Cena elektřiny",scrMix:"Výroba ČR",energyPrice:"Cena elektřiny",
-  energyMix:"Výroba ČR",mixCountry:"Země",
+  tabNtf:"Notifikace",tabSys:"Systém",scrPrice:"Cena elektřiny",scrMix:"Výroba elektřiny",energyPrice:"Cena elektřiny",
+  energyMix:"Výroba elektřiny",mixCountry:"Země",
   mixCountryHint:"Rozhraní energy-charts pokrývá Evropu. Mimo ni obrazovka data nemá a sama se vypne.",
   priceCzOnly:"Ceny platí jen pro Česko a jsou v korunách. Když nastavíte polohu mimo ČR, obrazovka se sama vypne a zařízení si o data přestane říkat.",
   timezone:"Časové pásmo",
@@ -637,7 +694,7 @@ const D={
   radar:"Meteoradar",radarSrc:"Zdroj dat",srcChmu:"ČHMÚ (ostřejší, jen ČR)",srcRv:"RainViewer (Evropa i svět)",
   mtLegend:"Zobrazit legendu (dBZ / mm/h)",
   mtLegendHint:"Legenda zabírá levý okraj mapy. Když stupnici znáte, dá se skrýt a je vidět víc území.",
-  radarHint:"Mimo ČR nemá ČHMÚ data a obrazovka zůstane prázdná — použijte RainViewer.",brightness:"Jas",
+  srcAuto:"Automaticky (ČHMÚ v ČR, jinde RainViewer)",radarHint:"Mimo ČR nemá ČHMÚ data a obrazovka by zůstala prázdná. Volba Automaticky podle polohy vybere ČHMÚ, nebo RainViewer.",brightness:"Jas",
   clockHdr:"Hodiny",briDay:"Denní jas",briNight:"Noční jas",nightAuto:"Přepínat automaticky podle slunce",
   nightMode:"Noční jas zapínat",nmManual:"ručně (klepnutím na hodiny)",nmSun:"podle slunce",nmClock:"podle času",
   nightWindow:"Noc od – do",
@@ -664,6 +721,9 @@ const D={
   passNote:"Poznámka: výchozí stav je bez hesla — aktualizace, import i reset jsou pak přístupné komukoli v síti. Heslo se ukládá v čitelné podobě, protože aktualizační stránka používá HTTP Basic, kde otisk použít nelze; chrání tedy před domácností, ne před útočníkem. Zapomenuté heslo jde zrušit jedině podržením tlačítka BOOT při startu (~3 s), což smaže i WiFi a všechna ostatní nastavení.",
   srcTitle:"Zdroje dat",
   srcIntro:"Data pocházejí z těchto služeb. Několik z nich vyžaduje uvedení zdroje, proto jsou uvedeny zde. Podrobnosti a podmínky jsou v souboru LICENSE.txt.",
+  bzHdr:"Pípnutí (bzučák)",bzOn:"Pípnout při upozornění",bzPlane:"Letadlo poblíž / ve výhledu z okna (1× krátce)",bzMil:"Vojenské letadlo (2× krátce)",bzSquawk:"Nouzový kód 7500/7600/7700 (3× dlouze)",bzStorm:"Blíží se bouřka (2× středně)",bzPrintOk:"3D tisk hotový (1× dlouze)",bzPrintFail:"3D tisk – chyba nebo pauza (3× dlouze)",bzTest:"Zkusit pípnout",bzOk:"Pípnuto",bzHint:"Zařízení má malý bzučák, umí jen pípnout. V nočním režimu je vždy ticho. Letadla pípnou jen se zapnutým upozorněním na letadlo poblíž nebo na vojenská letadla, bouřka podle limitů hlídání bouřky, tisk jen se zapnutým hlídáním tiskárny.",
+  ntfyHdr:"Upozornění do mobilu (ntfy)",ntfyName:"Název zařízení (nepovinné) – objeví se na začátku každé notifikace",ntfyNamePh:"např. Obývák",ntfyOn:"Posílat upozornění do mobilu",ntfyTopic:"Téma (topic)",ntfyGen:"Vygenerovat téma",ntfyTest:"Poslat zkušební zprávu",ntfyServer:"Server",ntfyPlane:"Letadlo poblíž / ve výhledu z okna",ntfyMil:"Vojenské letadlo",ntfyStorm:"Blíží se bouřka",ntfyPrint:"3D tisk hotový / chyba / pauza",ntfyFw:"Nová verze firmwaru",ntfyOk:"Zkušební zpráva odeslána – podívejte se do mobilu",ntfyFail:"Zprávu se nepodařilo odeslat",ntfySt:"Upozornění do mobilu",ntfyHint:"Do mobilu si nainstalujte aplikaci ntfy (Android, iOS, zdarma, bez účtu), přidejte v ní odběr stejného tématu a pošlete zkušební zprávu. Téma funguje jako heslo – kdo ho zná, upozornění vidí, proto nechte vygenerovat dlouhé náhodné; do exportu nastavení se neukládá. Letadla se posílají, když je zapnuté upozornění na letadlo poblíž nebo na vojenská letadla (záložka Letadla), bouřka podle limitů hlídání bouřky (záložka Meteoradar), tisk jen se zapnutým hlídáním tiskárny. Server ponechte https://ntfy.sh, pokud nemáte vlastní.",
+  fwCheck:"Hlídat novou verzi firmwaru (GitHub)",fwNew:"Je k dispozici nová verze",fwNewHow:"stáhněte ji a nahrajte přes Aktualizace firmwaru.",
   system:"Systém",adminPass:"Heslo správce",newPass:"Nové heslo",
   passHint:"Vyplňte, jen když je heslo nastavené. Potřebuje ho aktualizace firmwaru, import nastavení a tovární reset; samotné ukládání nastavení heslo nevyžaduje a nikdy ho nemění.",
   fwUpdate:"Aktualizace firmwaru",export:"Export nastavení",import:"Import",reboot:"Restart",
@@ -675,6 +735,8 @@ const D={
   stormHdr:"Meteoradar jen při bouřce",stormOnly:"Meteoradar ve střídání jen když se blíží srážky/bouřka",
   stormDbz:"Odraz aspoň (dBZ)",stormKm:"Do vzdálenosti (km)",
   stormHint:"Meteoradar se do střídání přidá jen tehdy, když se blíží srážky. Každých 5 minut se zkontroluje nejnovější snímek radaru ČHMÚ; když je v zadané vzdálenosti odraz aspoň zadané síly, meteoradar se přidá do střídání a po dvou klidných snímcích zase vypadne. Funguje i když je obrazovka Meteoradar výše vypnutá. Orientačně: 20 dBZ slabý déšť, 40 dBZ silný déšť, nad 50 dBZ bouřka s možným krupobitím. Data jsou jen z ČHMÚ, takže v ČR a kousek za hranicemi. Potřebuje zapnuté automatické střídání.",
+  milAlert:"Upozornit na vojenská letadla",milKm:"Do vzdálenosti (km)",milHint:"Vojenská letadla označuje databáze adsb.fi. Na mapě mají oranžový kroužek, v detailu nápis „vojenské“. Upozornění funguje i bez letadla poblíž a má vlastní vzdálenost; délku a způsob zobrazení přebírá z nastavení výše. Ne každé vojenské letadlo vysílá polohu.",
+  apts:"Letiště na mapě",apts0:"Nezobrazovat",apts1:"Velká a střední",apts2:"I malá letiště",aptsHint:"Letiště z databáze OurAirports (volné dílo) jsou uložená ve firmwaru, nic se nestahuje. Kreslí se nejdelší dráha a kód ICAO. Malá letiště (CZ, SK, AT, PL, DE, HU) jen při rozsahu do 60 km, střední do 200 km.",
   paHdr:"Letadlo poblíž",planeAlert:"Ukázat letadla jen když je letadlo blízko (nebo ve výhledu z okna)",
   paKm:"Do vzdálenosti (km)",paSec:"Ukázat na (sekundy)",
   paMode:"Co ukázat",paMode0:"Hned detail letadla",paMode1:"Nejdřív radar, pak detail",paMode2:"Jen radar s označeným letadlem",paModeHint:"Na radaru má letadlo tyrkysový kroužek a pod hodinami je vidět, jak je daleko. Při volbě „nejdřív radar“ se radar ukáže zhruba na čtvrtinu nastavené doby (nejméně 5 s, nejvýš 15 s) a zbytek patří detailu.",
@@ -725,10 +787,10 @@ const D={
   fxSrcCnb:"Zdroj: Česká národní banka, kurzy devizového trhu. Vyhlašují se v pracovní dny kolem 14:30, o víkendu a ve svátek platí poslední kurz.",
   fxSrcEcb:"Zdroj: Evropská centrální banka, referenční kurzy. Vyhlašují se v pracovní dny kolem 16:00; kurz mezi dvěma měnami jinými než euro se přepočítá přes euro.",
   fxListHint:"Nejvýše šest měn, domácí měna vybrat nejde. Měny s malou hodnotou jednotky se ukazují za 100 nebo 1000 kusů (třeba 100 HUF), stejně jako na kurzovním lístku. Domácí měna i výběr jsou součástí exportu a importu nastavení.",
-  routeSt:"Trasa letu",tabPrint:"Tiskárna",scrPrint:"3D tisk",printHdr:"3D tiskárna",printOn:"Hlídat 3D tiskárnu",printType:"Typ",printHost:"Adresa (IP)",printHostHint:"Zadejte IP adresu tiskárny, název s .local funguje taky, ale pomaleji. Prusa: adresu najdete na displeji tiskárny v nastavení sítě. Klipper: Moonraker běží obvykle na portu 7125, ten se doplní sám; když ho máte jen přes port 80 (Mainsail, Fluidd), napište 192.168.1.50:80.",printUser:"Uživatel",printPass:"Heslo",printKey:"API klíč",printAuthHint:"Prusa chce jméno a heslo, nebo API klíč. Obojí najdete na displeji tiskárny v nastavení sítě u PrusaLinku, uživatel bývá maker. Klipper v domácí síti obvykle nic nechce; API klíč vyplňte, jen když ho máte v Moonrakeru zapnutý. Zařízení tiskárnu jen čte, nikdy ji neovládá. Adresa, jméno, heslo a klíč se ukládají až tlačítkem Uložit tiskárnu, aby se neposílaly při každém napsaném písmenu.",printExport:"Heslo a API klíč i do exportu a importu nastavení",printExportHint:"Heslo, jméno i klíč si zařízení pamatuje i po restartu, jeho paměť ale není šifrovaná. Zaškrtnuté se heslo a klíč přidají do souboru exportu nastavení (čitelně) a import je převezme; export je pak chráněný heslem správce, pokud ho máte. Bez zaškrtnutí v exportu nejsou a import je nemění.",printSave:"Uložit tiskárnu",printForget:"Zapomenout heslo a klíč",printNow:"Stav:",printIntro:"Ukazuje průběh tisku na obrazovce 3D tisk (zapnete na záložce Obrazovky) a upozorní, když tisk skončí, selže nebo se pozastaví. Obrazovka se do střídání přidává jen během tisku. Když tiskárna neodpovídá, zařízení se ptá jednou za minutu, po hodině jednou za 5 minut, a nic jiného tím nezdržuje.",printAlertHdr:"Upozornění",printAlertFinish:"Tisk je hotový",printAlertError:"Chyba tisku",printAlertPause:"Tisk se pozastavil (filament, tiskárna vyžaduje pozornost)",printNight:"V noci",printNight0:"noční jas, blikat",printNight1:"plný jas, blikat",printNight2:"noční jas, neblikat",printAlertHint:"Upozornění přepne na obrazovku 3D tisk, i když je vypnutá, a drží ji, dokud se displeje nedotknete. Když nikdo nepřijde, po 30 minutách se vrátí předchozí obrazovka a na hodinách zůstane barevná tečka. Zrušený tisk neupozorňuje, protože ho obvykle zrušil sám uživatel. Po restartu zařízení se už hotový tisk znovu nehlásí.",printSt:"3D tiskárna",printStored:"uloženo",printNone:"nezadáno",printInExport:"i v exportu",printForgotten:"Heslo a klíč zapomenuty",psDisabled:"vypnuto",psUnknown:"zjišťuji…",psOffline:"nedostupná",psAuth:"chybí nebo nesedí heslo / API klíč",psBad:"odpovídá, ale nerozumím (typ, adresa?)",psIdle:"připravena",psPrep:"připravuje se",psPrinting:"tiskne",psPaused:"pozastaveno",psFinished:"hotovo",psFailed:"chyba",psCancelled:"zrušeno",psLeft:"zbývá",psNext:"další pokus za"},
+  routeSt:"Trasa letu",tabPrint:"Tiskárna",scrPrint:"3D tisk",printHdr:"3D tiskárna",printOn:"Hlídat 3D tiskárnu",printType:"Typ",printHost:"Adresa (IP)",printHostHint:"Zadejte IP adresu tiskárny, název s .local funguje taky, ale pomaleji. Prusa: adresu najdete na displeji tiskárny v nastavení sítě. Klipper: Moonraker běží obvykle na portu 7125, ten se doplní sám; když ho máte jen přes port 80 (Mainsail, Fluidd), napište 192.168.1.50:80. OctoPrint: bez portu se použije 80 (OctoPi), jinak napište např. 192.168.1.50:5000.",printUser:"Uživatel",printPass:"Heslo",printKey:"API klíč",printAuthHint:"Prusa chce jméno a heslo, nebo API klíč. Obojí najdete na displeji tiskárny v nastavení sítě u PrusaLinku, uživatel bývá maker. Klipper v domácí síti obvykle nic nechce; API klíč vyplňte, jen když ho máte v Moonrakeru zapnutý. OctoPrint chce API klíč (Nastavení → Application Keys nebo API). Zařízení tiskárnu jen čte, nikdy ji neovládá. Adresa, jméno, heslo a klíč se ukládají až tlačítkem Uložit tiskárnu, aby se neposílaly při každém napsaném písmenu.",printExport:"Heslo a API klíč i do exportu a importu nastavení",printExportHint:"Heslo, jméno i klíč si zařízení pamatuje i po restartu, jeho paměť ale není šifrovaná. Zaškrtnuté se heslo a klíč přidají do souboru exportu nastavení (čitelně) a import je převezme; export je pak chráněný heslem správce, pokud ho máte. Bez zaškrtnutí v exportu nejsou a import je nemění.",printSave:"Uložit tiskárnu",printForget:"Zapomenout heslo a klíč",printNow:"Stav:",printIntro:"Ukazuje průběh tisku na obrazovce 3D tisk (zapnete na záložce Obrazovky) a upozorní, když tisk skončí, selže nebo se pozastaví. Obrazovka se do střídání přidává jen během tisku. Když tiskárna neodpovídá, zařízení se ptá jednou za minutu, po hodině jednou za 5 minut, a nic jiného tím nezdržuje.",printAlertHdr:"Upozornění",printAlertFinish:"Tisk je hotový",printAlertError:"Chyba tisku",printAlertPause:"Tisk se pozastavil (filament, tiskárna vyžaduje pozornost)",printNight:"V noci",printNight0:"noční jas, blikat",printNight1:"plný jas, blikat",printNight2:"noční jas, neblikat",printAlertHint:"Upozornění přepne na obrazovku 3D tisk, i když je vypnutá, a drží ji, dokud se displeje nedotknete. Když nikdo nepřijde, po 30 minutách se vrátí předchozí obrazovka a na hodinách zůstane barevná tečka. Zrušený tisk neupozorňuje, protože ho obvykle zrušil sám uživatel. Po restartu zařízení se už hotový tisk znovu nehlásí.",printSt:"3D tiskárna",printStored:"uloženo",printNone:"nezadáno",printInExport:"i v exportu",printForgotten:"Heslo a klíč zapomenuty",psDisabled:"vypnuto",psUnknown:"zjišťuji…",psOffline:"nedostupná",psAuth:"chybí nebo nesedí heslo / API klíč",psBad:"odpovídá, ale nerozumím (typ, adresa?)",psIdle:"připravena",psPrep:"připravuje se",psPrinting:"tiskne",psPaused:"pozastaveno",psFinished:"hotovo",psFailed:"chyba",psCancelled:"zrušeno",psLeft:"zbývá",psNext:"další pokus za"},
  en:{tabCtl:"Control",tabLoc:"Location",tabScr:"Screens",tabLook:"Display",tabClock:"Clock",tabMeteo:"Weather radar",fontHdr:"Typeface",tabPlanes:"Aircraft",
-  tabEnergy:"Energy",tabSys:"System",scrPrice:"Electricity price",scrMix:"Czech generation",
-  energyPrice:"Electricity price",energyMix:"Czech generation",mixCountry:"Country",
+  tabEnergy:"Energy",tabNtf:"Notifications",tabSys:"System",scrPrice:"Electricity price",scrMix:"Electricity generation",
+  energyPrice:"Electricity price",energyMix:"Electricity generation",mixCountry:"Country",
   mixCountryHint:"The energy-charts API covers Europe. Outside it the screen has no data and switches itself off.",
   priceCzOnly:"Prices are the Czech market, in CZK. Set a location outside Czechia and the screen switches itself off and the device stops asking for the data.",
   timezone:"Time zone",
@@ -757,7 +819,7 @@ const D={
   radar:"Weather radar",radarSrc:"Data source",srcChmu:"CHMU (sharper, Czechia only)",
   srcRv:"RainViewer (Europe and beyond)",mtLegend:"Show the legend (dBZ / mm/h)",
   mtLegendHint:"The legend takes up the left edge of the map. If you know the scale, hide it and see more ground.",
-  radarHint:"Outside Czechia CHMU has no data and the screen stays blank — use RainViewer.",
+  srcAuto:"Automatic (CHMU in Czechia, RainViewer elsewhere)",radarHint:"Outside Czechia CHMU has no data and the screen would stay blank. Automatic picks CHMU or RainViewer by the location.",
   brightness:"Brightness",clockHdr:"Clock",briDay:"Day brightness",briNight:"Night brightness",
   nightAuto:"Switch automatically with the sun",
   nightMode:"Night brightness",nmManual:"by hand (tap the clock)",nmSun:"with the sun",nmClock:"by the clock",
@@ -784,6 +846,9 @@ const D={
   passNote:"Note: the default is no password, which leaves update, import and reset open to anyone on the network. The password is stored in the clear because the update page uses HTTP Basic, where a digest cannot be used - so it protects against the household, not against an attacker. A forgotten password can only be cleared by holding BOOT at startup (~3 s), which also erases WiFi and every other setting.",
   srcTitle:"Data sources",
   srcIntro:"The data comes from the services below. Several of them require their source to be credited, which is why they are listed here. The full terms are in LICENSE.txt.",
+  bzHdr:"Beep (buzzer)",bzOn:"Beep on alerts",bzPlane:"Aircraft nearby / in the window view (1× short)",bzMil:"Military aircraft (2× short)",bzSquawk:"Emergency squawk 7500/7600/7700 (3× long)",bzStorm:"A storm is coming (2× medium)",bzPrintOk:"3D print finished (1× long)",bzPrintFail:"3D print failed or paused (3× long)",bzTest:"Test beep",bzOk:"Beeped",bzHint:"The device has a small buzzer that can only beep. It always stays quiet in night mode. Aircraft beep only while the nearby-aircraft or military-aircraft alert is on, a storm by the storm watch limits, prints only with the printer watch on.",
+  ntfyHdr:"Phone notifications (ntfy)",ntfyName:"Device name (optional) – shown at the start of every notification",ntfyNamePh:"e.g. Living room",ntfyOn:"Send notifications to a phone",ntfyTopic:"Topic",ntfyGen:"Generate a topic",ntfyTest:"Send a test message",ntfyServer:"Server",ntfyPlane:"Aircraft nearby / in the window view",ntfyMil:"Military aircraft",ntfyStorm:"A storm is coming",ntfyPrint:"3D print finished / failed / paused",ntfyFw:"New firmware version",ntfyOk:"Test message sent – check your phone",ntfyFail:"The message could not be sent",ntfySt:"Phone notifications",ntfyHint:"Install the ntfy app on your phone (Android, iOS, free, no account), subscribe to the same topic there and send a test message. The topic works like a password – whoever knows it sees the notifications, so let the page generate a long random one; it is not stored in the settings export. Aircraft are sent while the nearby-aircraft or military-aircraft alert is on (Aircraft tab), a storm by the storm watch limits (Weather radar tab), prints only with the printer watch on. Leave the server at https://ntfy.sh unless you run your own.",
+  fwCheck:"Watch for a new firmware version (GitHub)",fwNew:"A new version is available",fwNewHow:"download it and upload it via Firmware update.",
   system:"System",adminPass:"Admin password",newPass:"New password",
   passHint:"Only needed when a password is set. Firmware updates, settings import and the factory reset ask for it; saving the settings does not, and never changes it.",
   fwUpdate:"Firmware update",export:"Export settings",import:"Import",reboot:"Reboot",factory:"Factory reset",
@@ -796,6 +861,8 @@ const D={
   stormOnly:"Weather radar in the cycling only when rain/a storm is coming",stormDbz:"Echo at least (dBZ)",
   stormKm:"Within (km)",
   stormHint:"The weather radar joins the cycling only when rain is coming. Every 5 minutes the newest CHMU radar frame is checked; when an echo at least this strong lies within this distance, the weather radar joins the cycling, and after two clear frames it drops out again. Works even with the Weather radar screen switched off above. Roughly: 20 dBZ light rain, 40 dBZ heavy rain, above 50 dBZ a storm with possible hail. The data is CHMU's, so Czechia and a little beyond. Needs automatic cycling on.",
+  milAlert:"Alert on military aircraft",milKm:"Within (km)",milHint:"Military aircraft are flagged by the adsb.fi database. On the map they get an orange ring, in the detail the word “military”. The alert works even with the nearby alert off and has its own distance; how long and how it is shown comes from the settings above. Not every military aircraft broadcasts its position.",
+  apts:"Airports on the map",apts0:"Hide",apts1:"Large and medium",apts2:"Also small airfields",aptsHint:"Airports from the OurAirports database (public domain) are stored in the firmware, nothing is downloaded. The longest runway and the ICAO code are drawn. Small airfields (CZ, SK, AT, PL, DE, HU) only up to a 60 km range, medium ones up to 200 km.",
   paHdr:"Aircraft nearby",planeAlert:"Show the aircraft only when one is near (or in the window view)",
   paKm:"Within (km)",paSec:"Show for (seconds)",
   paMode:"What to show",paMode0:"The aircraft detail at once",paMode1:"The radar first, then the detail",paMode2:"Only the radar with the aircraft marked",paModeHint:"On the radar the aircraft gets a cyan ring and the line under the clock says how far away it is. With the radar first, it is shown for about a quarter of the time set (at least 5 s, at most 15 s) and the detail gets the rest.",
@@ -845,10 +912,10 @@ const D={
   fxSrcCnb:"Source: Czech National Bank, the daily exchange rate fixing. Published on working days around 14:30; at weekends and on holidays the last one stays valid.",
   fxSrcEcb:"Source: European Central Bank reference rates. Published on working days around 16:00; a rate between two currencies other than the euro is worked out through the euro.",
   fxListHint:"Six currencies at most; the home currency cannot be picked. Currencies with a small unit are shown per 100 or 1000 (e.g. 100 HUF), as on a bank's rate sheet. The home currency and the selection are part of the settings export and import.",
-  routeSt:"Flight route",tabPrint:"Printer",scrPrint:"3D print",printHdr:"3D printer",printOn:"Watch a 3D printer",printType:"Type",printHost:"Address (IP)",printHostHint:"Enter the printer's IP address; a .local name works too, only slower. Prusa: the address is on the printer's display in the network settings. Klipper: Moonraker usually listens on port 7125, which is added by itself; if you only have it on port 80 (Mainsail, Fluidd), write 192.168.1.50:80.",printUser:"User",printPass:"Password",printKey:"API key",printAuthHint:"Prusa wants a user and password, or an API key. Both are on the printer's display in the network settings under PrusaLink; the user is usually maker. Klipper on a home network usually wants nothing; fill in an API key only if Moonraker has one switched on. The device only reads the printer, it never controls it. The address, user, password and key are saved with the Save printer button, so they are not sent with every letter typed.",printExport:"Include the password and API key in the settings export and import",printExportHint:"The device keeps the password, user and key across restarts, but its memory is not encrypted. Ticked, the password and key are added to the settings export file (readable) and an import takes them over; the export then asks for the admin password, if you have one. Unticked, they are not in the export and an import leaves them alone.",printSave:"Save printer",printForget:"Forget password and key",printNow:"State:",printIntro:"Shows the print on the 3D print screen (switch it on in the Screens tab) and alerts you when a print finishes, fails or pauses. The screen joins the cycling only while printing. When the printer does not answer, the device asks once a minute, after an hour once every 5 minutes, and nothing else waits for it.",printAlertHdr:"Alerts",printAlertFinish:"Print finished",printAlertError:"Print failed",printAlertPause:"Print paused (filament, printer needs attention)",printNight:"At night",printNight0:"night brightness, blink",printNight1:"full brightness, blink",printNight2:"night brightness, no blinking",printAlertHint:"An alert switches to the 3D print screen, even when it is switched off, and holds it until you touch the display. If nobody comes, after 30 minutes the previous screen returns and a coloured dot stays on the clock. A cancelled print gives no alert - it is nearly always the user's own doing. After a restart of the device a finished print is not reported again.",printSt:"3D printer",printStored:"stored",printNone:"not set",printInExport:"also in the export",printForgotten:"Password and key forgotten",psDisabled:"off",psUnknown:"checking…",psOffline:"not reachable",psAuth:"password / API key missing or wrong",psBad:"answers, but not as expected (type, address?)",psIdle:"ready",psPrep:"preparing",psPrinting:"printing",psPaused:"paused",psFinished:"finished",psFailed:"error",psCancelled:"cancelled",psLeft:"left",psNext:"next try in"},
+  routeSt:"Flight route",tabPrint:"Printer",scrPrint:"3D print",printHdr:"3D printer",printOn:"Watch a 3D printer",printType:"Type",printHost:"Address (IP)",printHostHint:"Enter the printer's IP address; a .local name works too, only slower. Prusa: the address is on the printer's display in the network settings. Klipper: Moonraker usually listens on port 7125, which is added by itself; if you only have it on port 80 (Mainsail, Fluidd), write 192.168.1.50:80. OctoPrint: without a port 80 is used (OctoPi), otherwise write e.g. 192.168.1.50:5000.",printUser:"User",printPass:"Password",printKey:"API key",printAuthHint:"Prusa wants a user and password, or an API key. Both are on the printer's display in the network settings under PrusaLink; the user is usually maker. Klipper on a home network usually wants nothing; fill in an API key only if Moonraker has one switched on. OctoPrint wants an API key (Settings → Application Keys or API). The device only reads the printer, it never controls it. The address, user, password and key are saved with the Save printer button, so they are not sent with every letter typed.",printExport:"Include the password and API key in the settings export and import",printExportHint:"The device keeps the password, user and key across restarts, but its memory is not encrypted. Ticked, the password and key are added to the settings export file (readable) and an import takes them over; the export then asks for the admin password, if you have one. Unticked, they are not in the export and an import leaves them alone.",printSave:"Save printer",printForget:"Forget password and key",printNow:"State:",printIntro:"Shows the print on the 3D print screen (switch it on in the Screens tab) and alerts you when a print finishes, fails or pauses. The screen joins the cycling only while printing. When the printer does not answer, the device asks once a minute, after an hour once every 5 minutes, and nothing else waits for it.",printAlertHdr:"Alerts",printAlertFinish:"Print finished",printAlertError:"Print failed",printAlertPause:"Print paused (filament, printer needs attention)",printNight:"At night",printNight0:"night brightness, blink",printNight1:"full brightness, blink",printNight2:"night brightness, no blinking",printAlertHint:"An alert switches to the 3D print screen, even when it is switched off, and holds it until you touch the display. If nobody comes, after 30 minutes the previous screen returns and a coloured dot stays on the clock. A cancelled print gives no alert - it is nearly always the user's own doing. After a restart of the device a finished print is not reported again.",printSt:"3D printer",printStored:"stored",printNone:"not set",printInExport:"also in the export",printForgotten:"Password and key forgotten",psDisabled:"off",psUnknown:"checking…",psOffline:"not reachable",psAuth:"password / API key missing or wrong",psBad:"answers, but not as expected (type, address?)",psIdle:"ready",psPrep:"preparing",psPrinting:"printing",psPaused:"paused",psFinished:"finished",psFailed:"error",psCancelled:"cancelled",psLeft:"left",psNext:"next try in"},
  sk:{tabCtl:"Ovládanie",tabLoc:"Poloha",tabScr:"Obrazovky",tabLook:"Displej",tabClock:"Hodiny",tabMeteo:"Meteoradar",fontHdr:"Písmo",tabPlanes:"Lietadlá",
-  tabEnergy:"Energia",tabSys:"Systém",scrPrice:"Cena elektriny",scrMix:"Výroba ČR",energyPrice:"Cena elektriny",
-  energyMix:"Výroba ČR",mixCountry:"Krajina",
+  tabEnergy:"Energia",tabNtf:"Notifikácie",tabSys:"Systém",scrPrice:"Cena elektriny",scrMix:"Výroba elektriny",energyPrice:"Cena elektriny",
+  energyMix:"Výroba elektriny",mixCountry:"Krajina",
   mixCountryHint:"Rozhranie energy-charts pokrýva Európu. Mimo nej obrazovka dáta nemá a sama sa vypne.",
   priceCzOnly:"Ceny platia len pre Česko a sú v korunách. Keď nastavíte polohu mimo ČR, obrazovka sa sama vypne a zariadenie si o dáta prestane pýtať.",
   timezone:"Časové pásmo",
@@ -877,7 +944,7 @@ const D={
   radar:"Meteoradar",radarSrc:"Zdroj dát",srcChmu:"ČHMÚ (ostrejší, len ČR)",srcRv:"RainViewer (Európa aj svet)",
   mtLegend:"Zobraziť legendu (dBZ / mm/h)",
   mtLegendHint:"Legenda zaberá ľavý okraj mapy. Keď stupnicu poznáte, dá sa skryť a je vidieť viac územia.",
-  radarHint:"Mimo ČR nemá ČHMÚ dáta a obrazovka zostane prázdna — použite RainViewer. Slovenský radar SHMÚ zatiaľ nie je podporovaný.",
+  srcAuto:"Automaticky (ČHMÚ v ČR, inde RainViewer)",radarHint:"Mimo ČR nemá ČHMÚ dáta a obrazovka by zostala prázdna. Voľba Automaticky podľa polohy vyberie ČHMÚ, alebo RainViewer. Slovenský radar SHMÚ zatiaľ nie je podporovaný.",
   brightness:"Jas",clockHdr:"Hodiny",briDay:"Denný jas",briNight:"Nočný jas",
   nightAuto:"Prepínať automaticky podľa slnka",
   nightMode:"Nočný jas zapínať",nmManual:"ručne (ťuknutím na hodiny)",nmSun:"podľa slnka",nmClock:"podľa času",
@@ -905,6 +972,9 @@ const D={
   passNote:"Poznámka: predvolený stav je bez hesla — aktualizácia, import aj reset sú potom prístupné komukoľvek v sieti. Heslo sa ukladá v čitateľnej podobe, pretože aktualizačná stránka používa HTTP Basic, kde odtlačok použiť nejde; chráni teda pred domácnosťou, nie pred útočníkom. Zabudnuté heslo sa dá zrušiť jedine podržaním tlačidla BOOT pri štarte (~3 s), čo zmaže aj WiFi a všetky ostatné nastavenia.",
   srcTitle:"Zdroje dát",
   srcIntro:"Dáta pochádzajú z týchto služieb. Niekoľko z nich vyžaduje uvedenie zdroja, preto sú uvedené tu. Podrobnosti a podmienky sú v súbore LICENSE.txt.",
+  bzHdr:"Pípnutie (bzučiak)",bzOn:"Pípnuť pri upozornení",bzPlane:"Lietadlo nablízku / vo výhľade z okna (1× krátko)",bzMil:"Vojenské lietadlo (2× krátko)",bzSquawk:"Núdzový kód 7500/7600/7700 (3× dlho)",bzStorm:"Blíži sa búrka (2× stredne)",bzPrintOk:"3D tlač hotová (1× dlho)",bzPrintFail:"3D tlač – chyba alebo pauza (3× dlho)",bzTest:"Skúsiť pípnuť",bzOk:"Pípnuté",bzHint:"Zariadenie má malý bzučiak, vie len pípnuť. V nočnom režime je vždy ticho. Lietadlá pípnu len so zapnutým upozornením na lietadlo nablízku alebo na vojenské lietadlá, búrka podľa limitov stráženia búrky, tlač len so zapnutým strážením tlačiarne.",
+  ntfyHdr:"Upozornenia do mobilu (ntfy)",ntfyName:"Názov zariadenia (nepovinné) – objaví sa na začiatku každej notifikácie",ntfyNamePh:"napr. Obývačka",ntfyOn:"Posielať upozornenia do mobilu",ntfyTopic:"Téma (topic)",ntfyGen:"Vygenerovať tému",ntfyTest:"Poslať skúšobnú správu",ntfyServer:"Server",ntfyPlane:"Lietadlo nablízku / vo výhľade z okna",ntfyMil:"Vojenské lietadlo",ntfyStorm:"Blíži sa búrka",ntfyPrint:"3D tlač hotová / chyba / pauza",ntfyFw:"Nová verzia firmvéru",ntfyOk:"Skúšobná správa odoslaná – pozrite sa do mobilu",ntfyFail:"Správu sa nepodarilo odoslať",ntfySt:"Upozornenia do mobilu",ntfyHint:"Do mobilu si nainštalujte aplikáciu ntfy (Android, iOS, zadarmo, bez účtu), pridajte v nej odber rovnakej témy a pošlite skúšobnú správu. Téma funguje ako heslo – kto ju pozná, upozornenia vidí, preto nechajte vygenerovať dlhú náhodnú; do exportu nastavení sa neukladá. Lietadlá sa posielajú, keď je zapnuté upozornenie na lietadlo nablízku alebo na vojenské lietadlá (záložka Lietadlá), búrka podľa limitov stráženia búrky (záložka Meteoradar), tlač len so zapnutým strážením tlačiarne. Server ponechajte https://ntfy.sh, ak nemáte vlastný.",
+  fwCheck:"Strážiť novú verziu firmvéru (GitHub)",fwNew:"Je k dispozícii nová verzia",fwNewHow:"stiahnite ju a nahrajte cez Aktualizácia firmvéru.",
   system:"Systém",adminPass:"Heslo správcu",newPass:"Nové heslo",
   passHint:"Vyplňte, len keď je heslo nastavené. Potrebuje ho aktualizácia firmvéru, import nastavení a továrenský reset; samotné ukladanie nastavení heslo nevyžaduje a nikdy ho nemení.",
   fwUpdate:"Aktualizácia firmvéru",export:"Export nastavení",import:"Import",reboot:"Reštart",
@@ -916,6 +986,8 @@ const D={
   stormHdr:"Meteoradar len pri búrke",stormOnly:"Meteoradar v striedaní len keď sa blížia zrážky/búrka",
   stormDbz:"Odraz aspoň (dBZ)",stormKm:"Do vzdialenosti (km)",
   stormHint:"Meteoradar sa do striedania pridá len vtedy, keď sa blížia zrážky. Každých 5 minút sa skontroluje najnovšia snímka radaru ČHMÚ; keď je v zadanej vzdialenosti odraz aspoň zadanej sily, meteoradar sa pridá do striedania a po dvoch pokojných snímkach zase vypadne. Funguje, aj keď je obrazovka Meteoradar vyššie vypnutá. Orientačne: 20 dBZ slabý dážď, 40 dBZ silný dážď, nad 50 dBZ búrka s možným krupobitím. Dáta sú len z ČHMÚ, takže v ČR a kúsok za hranicami. Potrebuje zapnuté automatické striedanie.",
+  milAlert:"Upozorniť na vojenské lietadlá",milKm:"Do vzdialenosti (km)",milHint:"Vojenské lietadlá označuje databáza adsb.fi. Na mape majú oranžový krúžok, v detaile nápis „vojenské“. Upozornenie funguje aj bez lietadla nablízku a má vlastnú vzdialenosť; dĺžku a spôsob zobrazenia preberá z nastavenia vyššie. Nie každé vojenské lietadlo vysiela polohu.",
+  apts:"Letiská na mape",apts0:"Nezobrazovať",apts1:"Veľké a stredné",apts2:"Aj malé letiská",aptsHint:"Letiská z databázy OurAirports (voľné dielo) sú uložené vo firmvéri, nič sa nesťahuje. Kreslí sa najdlhšia dráha a kód ICAO. Malé letiská (CZ, SK, AT, PL, DE, HU) len pri rozsahu do 60 km, stredné do 200 km.",
   paHdr:"Lietadlo nablízku",planeAlert:"Ukázať lietadlá len keď je lietadlo blízko (alebo vo výhľade z okna)",
   paKm:"Do vzdialenosti (km)",paSec:"Ukázať na (sekundy)",
   paMode:"Čo ukázať",paMode0:"Hneď detail lietadla",paMode1:"Najprv radar, potom detail",paMode2:"Len radar s označeným lietadlom",paModeHint:"Na radare má lietadlo tyrkysový krúžok a pod hodinami je vidieť, ako je ďaleko. Pri voľbe „najprv radar“ sa radar ukáže približne na štvrtinu nastaveného času (najmenej 5 s, najviac 15 s) a zvyšok patrí detailu.",
@@ -966,7 +1038,7 @@ const D={
   fxSrcCnb:"Zdroj: Česká národná banka, kurzy devízového trhu. Vyhlasujú sa v pracovné dni okolo 14:30, cez víkend a vo sviatok platí posledný kurz.",
   fxSrcEcb:"Zdroj: Európska centrálna banka, referenčné kurzy. Vyhlasujú sa v pracovné dni okolo 16:00; kurz medzi dvoma menami inými než euro sa prepočíta cez euro.",
   fxListHint:"Najviac šesť mien, domácu menu vybrať nejde. Meny s malou hodnotou jednotky sa ukazujú za 100 alebo 1000 kusov (napríklad 100 HUF), rovnako ako na kurzovom lístku. Domáca mena aj výber sú súčasťou exportu a importu nastavení.",
-  routeSt:"Trasa letu",tabPrint:"Tlačiareň",scrPrint:"3D tlač",printHdr:"3D tlačiareň",printOn:"Strážiť 3D tlačiareň",printType:"Typ",printHost:"Adresa (IP)",printHostHint:"Zadajte IP adresu tlačiarne, názov s .local funguje tiež, ale pomalšie. Prusa: adresu nájdete na displeji tlačiarne v nastaveniach siete. Klipper: Moonraker beží zvyčajne na porte 7125, ten sa doplní sám; keď ho máte len cez port 80 (Mainsail, Fluidd), napíšte 192.168.1.50:80.",printUser:"Používateľ",printPass:"Heslo",printKey:"API kľúč",printAuthHint:"Prusa chce meno a heslo, alebo API kľúč. Oboje nájdete na displeji tlačiarne v nastaveniach siete pri PrusaLinku, používateľ býva maker. Klipper v domácej sieti zvyčajne nič nechce; API kľúč vyplňte, len keď ho máte v Moonrakeri zapnutý. Zariadenie tlačiareň len číta, nikdy ju neovláda. Adresa, meno, heslo a kľúč sa ukladajú až tlačidlom Uložiť tlačiareň, aby sa neposielali pri každom napísanom písmene.",printExport:"Heslo a API kľúč aj do exportu a importu nastavení",printExportHint:"Heslo, meno aj kľúč si zariadenie pamätá aj po reštarte, jeho pamäť však nie je šifrovaná. Zaškrtnuté sa heslo a kľúč pridajú do súboru exportu nastavení (čitateľne) a import ich prevezme; export je potom chránený heslom správcu, ak ho máte. Bez zaškrtnutia v exporte nie sú a import ich nemení.",printSave:"Uložiť tlačiareň",printForget:"Zabudnúť heslo a kľúč",printNow:"Stav:",printIntro:"Ukazuje priebeh tlače na obrazovke 3D tlač (zapnete na záložke Obrazovky) a upozorní, keď tlač skončí, zlyhá alebo sa pozastaví. Obrazovka sa do striedania pridáva len počas tlače. Keď tlačiareň neodpovedá, zariadenie sa pýta raz za minútu, po hodine raz za 5 minút, a nič iné tým nezdržuje.",printAlertHdr:"Upozornenia",printAlertFinish:"Tlač je hotová",printAlertError:"Chyba tlače",printAlertPause:"Tlač sa pozastavila (filament, tlačiareň vyžaduje pozornosť)",printNight:"V noci",printNight0:"nočný jas, blikať",printNight1:"plný jas, blikať",printNight2:"nočný jas, neblikať",printAlertHint:"Upozornenie prepne na obrazovku 3D tlač, aj keď je vypnutá, a drží ju, kým sa displeja nedotknete. Keď nikto nepríde, po 30 minútach sa vráti predchádzajúca obrazovka a na hodinách zostane farebná bodka. Zrušená tlač neupozorňuje, pretože ju zvyčajne zrušil sám používateľ. Po reštarte zariadenia sa už hotová tlač znova nehlási.",printSt:"3D tlačiareň",printStored:"uložené",printNone:"nezadané",printInExport:"aj v exporte",printForgotten:"Heslo a kľúč zabudnuté",psDisabled:"vypnuté",psUnknown:"zisťujem…",psOffline:"nedostupná",psAuth:"chýba alebo nesedí heslo / API kľúč",psBad:"odpovedá, ale nerozumiem (typ, adresa?)",psIdle:"pripravená",psPrep:"pripravuje sa",psPrinting:"tlačí",psPaused:"pozastavené",psFinished:"hotovo",psFailed:"chyba",psCancelled:"zrušené",psLeft:"zostáva",psNext:"ďalší pokus o"}};
+  routeSt:"Trasa letu",tabPrint:"Tlačiareň",scrPrint:"3D tlač",printHdr:"3D tlačiareň",printOn:"Strážiť 3D tlačiareň",printType:"Typ",printHost:"Adresa (IP)",printHostHint:"Zadajte IP adresu tlačiarne, názov s .local funguje tiež, ale pomalšie. Prusa: adresu nájdete na displeji tlačiarne v nastaveniach siete. Klipper: Moonraker beží zvyčajne na porte 7125, ten sa doplní sám; keď ho máte len cez port 80 (Mainsail, Fluidd), napíšte 192.168.1.50:80. OctoPrint: bez portu sa použije 80 (OctoPi), inak napíšte napr. 192.168.1.50:5000.",printUser:"Používateľ",printPass:"Heslo",printKey:"API kľúč",printAuthHint:"Prusa chce meno a heslo, alebo API kľúč. Oboje nájdete na displeji tlačiarne v nastaveniach siete pri PrusaLinku, používateľ býva maker. Klipper v domácej sieti zvyčajne nič nechce; API kľúč vyplňte, len keď ho máte v Moonrakeri zapnutý. OctoPrint chce API kľúč (Nastavenia → Application Keys alebo API). Zariadenie tlačiareň len číta, nikdy ju neovláda. Adresa, meno, heslo a kľúč sa ukladajú až tlačidlom Uložiť tlačiareň, aby sa neposielali pri každom napísanom písmene.",printExport:"Heslo a API kľúč aj do exportu a importu nastavení",printExportHint:"Heslo, meno aj kľúč si zariadenie pamätá aj po reštarte, jeho pamäť však nie je šifrovaná. Zaškrtnuté sa heslo a kľúč pridajú do súboru exportu nastavení (čitateľne) a import ich prevezme; export je potom chránený heslom správcu, ak ho máte. Bez zaškrtnutia v exporte nie sú a import ich nemení.",printSave:"Uložiť tlačiareň",printForget:"Zabudnúť heslo a kľúč",printNow:"Stav:",printIntro:"Ukazuje priebeh tlače na obrazovke 3D tlač (zapnete na záložke Obrazovky) a upozorní, keď tlač skončí, zlyhá alebo sa pozastaví. Obrazovka sa do striedania pridáva len počas tlače. Keď tlačiareň neodpovedá, zariadenie sa pýta raz za minútu, po hodine raz za 5 minút, a nič iné tým nezdržuje.",printAlertHdr:"Upozornenia",printAlertFinish:"Tlač je hotová",printAlertError:"Chyba tlače",printAlertPause:"Tlač sa pozastavila (filament, tlačiareň vyžaduje pozornosť)",printNight:"V noci",printNight0:"nočný jas, blikať",printNight1:"plný jas, blikať",printNight2:"nočný jas, neblikať",printAlertHint:"Upozornenie prepne na obrazovku 3D tlač, aj keď je vypnutá, a drží ju, kým sa displeja nedotknete. Keď nikto nepríde, po 30 minútach sa vráti predchádzajúca obrazovka a na hodinách zostane farebná bodka. Zrušená tlač neupozorňuje, pretože ju zvyčajne zrušil sám používateľ. Po reštarte zariadenia sa už hotová tlač znova nehlási.",printSt:"3D tlačiareň",printStored:"uložené",printNone:"nezadané",printInExport:"aj v exporte",printForgotten:"Heslo a kľúč zabudnuté",psDisabled:"vypnuté",psUnknown:"zisťujem…",psOffline:"nedostupná",psAuth:"chýba alebo nesedí heslo / API kľúč",psBad:"odpovedá, ale nerozumiem (typ, adresa?)",psIdle:"pripravená",psPrep:"pripravuje sa",psPrinting:"tlačí",psPaused:"pozastavené",psFinished:"hotovo",psFailed:"chyba",psCancelled:"zrušené",psLeft:"zostáva",psNext:"ďalší pokus o"}};
 let L="cs", CFG={}, TAB="tCtl";
 const $=id=>document.getElementById(id);
 
@@ -974,6 +1046,7 @@ const $=id=>document.getElementById(id);
 const LANGS=["cs","en","sk"];
 function setLang(v){L=LANGS[+v]||(LANGS.includes(v)?v:"cs");$("uiLang").value=String(LANGS.indexOf(L));
  document.documentElement.lang=L;
+ document.querySelectorAll("[data-i18n-ph]").forEach(e=>{const t=D[L][e.dataset.i18nPh];if(t)e.placeholder=t;});
  document.querySelectorAll("[data-i18n]").forEach(e=>{const t=D[L][e.dataset.i18n];if(!t)return;
   if(e.classList.contains("hint"))hint(e,t);else e.textContent=t.replace("{u}",MET()?"m":"ft");});
  pwState();feeHint();status();if(CFG.wifi)wifiSlots();iconLegend();altLabels();if(CFG.printUser!==undefined)printTypeUi();if(CFG.fxListEff)fxFill();}
@@ -1002,6 +1075,29 @@ function nightModeUi(){const v=$("nightMode").value;$("nmSunRow").classList.togg
 $("nightMode").addEventListener("change",()=>{const v=$("nightMode").value;nightModeUi();
  CFG.nightAuto=v!=="0";autoSave("nightAuto",CFG.nightAuto);
  if(v!=="0"){CFG.nightSrc=v==="2"?1:0;autoSave("nightSrc",CFG.nightSrc);}});
+function ntfyGen(){
+ const a="abcdefghijkmnpqrstuvwxyz23456789",r=new Uint32Array(20);crypto.getRandomValues(r);
+ let s="mpr-";for(const x of r)s+=a[x%a.length];
+ $("ntfyTopic").value=s;$("ntfyTopic").dispatchEvent(new Event("change"));
+}
+async function beepTest(){
+ try{const r=await api("/api/beeptest",{password:$("adminPass").value});if(r.status==403)return;
+  msg(r.ok?D[L].bzOk:D[L].failed,r.ok?"ok":"err");}
+ catch(e){msg(D[L].failed,"err")}
+}
+async function ntfyTest(){
+ try{const r=await api("/api/ntfytest",{password:$("adminPass").value});if(r.status==403)return;
+  const j=await r.json();msg(j.ok?D[L].ntfyOk:D[L].ntfyFail+" ("+j.code+")",j.ok?"ok":"err");status();}
+ catch(e){msg(D[L].failed,"err")}
+}
+function fwNewUi(){
+ const e=$("fwNew"),v=CFG.fwLatest;
+ if(!v){e.textContent="";return;}
+ e.innerHTML="";const b=document.createElement("b");b.textContent=D[L].fwNew+": v"+v;e.appendChild(b);
+ if(CFG.fwUrl&&/^https:\/\/github\.com\//.test(CFG.fwUrl)){e.appendChild(document.createTextNode(" - "));const a=document.createElement("a");a.href=CFG.fwUrl;a.target="_blank";a.rel="noopener";a.textContent="GitHub";e.appendChild(a);}
+ e.appendChild(document.createTextNode(" - "+D[L].fwNewHow));
+ $("ver").textContent="v"+CFG.version+" \u2192 v"+v;
+}
 function deps(){document.querySelectorAll(".dep").forEach(d=>{d.classList.toggle("hide",!$(d.dataset.dep).checked);});}
 document.querySelectorAll(".dep").forEach(d=>$(d.dataset.dep).addEventListener("change",deps));
 
@@ -1023,7 +1119,7 @@ document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>showTab(b.dat
 const isOn=id=>$(id).checked;
 const TAB_VIS={
  tClock:()=>isOn("sClock"),
- tPlanes:()=>isOn("sPlanes")||isOn("planeAlert"),
+ tPlanes:()=>isOn("sPlanes")||isOn("planeAlert")||isOn("milAlert"),
  tMeteo:()=>isOn("sMeteo")||isOn("stormOnly"),
  tEnergy:()=>isOn("sPrice")||isOn("sMix"),
  tPrint:()=>isOn("sPrint")||isOn("printOn"),
@@ -1037,7 +1133,7 @@ function tabVis(){
  $("cardMix").classList.toggle("hide",!isOn("sMix"));
  $("cardCrypto").classList.toggle("hide",!isOn("sCrypto"));
 }
-["sClock","sPlanes","sMeteo","sPrice","sMix","sPrint","sFx","sCrypto","planeAlert","stormOnly","printOn"]
+["sClock","sPlanes","sMeteo","sPrice","sMix","sPrint","sFx","sCrypto","planeAlert","milAlert","stormOnly","printOn"]
  .forEach(id=>$(id).addEventListener("change",tabVis));
 
 // One timer: an older message's timeout must not wipe a newer message early.
@@ -1166,6 +1262,26 @@ const AUTO = [
  ["planeAlert","change","planeAlert",e=>e.checked],
  ["planeAlertKm","change","planeAlertKm",e=>+e.value],
  ["planeAlertSec","change","planeAlertSec",e=>+e.value],
+ ["milAlert","change","milAlert",e=>e.checked],
+ ["milAlertKm","change","milAlertKm",e=>+e.value],
+ ["fwCheck","change","fwCheck",e=>e.checked],
+ ["ntfyOn","change","ntfyOn",e=>e.checked],
+ ["ntfyTopic","change","ntfyTopic",e=>e.value.trim()],
+ ["ntfyName","change","ntfyName",e=>e.value.trim()],
+ ["ntfyServer","change","ntfyServer",e=>e.value.trim()],
+ ["ntfyPlane","change","ntfyPlane",e=>e.checked],
+ ["ntfyMil","change","ntfyMil",e=>e.checked],
+ ["ntfyStorm","change","ntfyStorm",e=>e.checked],
+ ["ntfyPrint","change","ntfyPrint",e=>e.checked],
+ ["ntfyFw","change","ntfyFw",e=>e.checked],
+ ["beepOn","change","beepOn",e=>e.checked],
+ ["beepPlane","change","beepPlane",e=>e.checked],
+ ["beepMil","change","beepMil",e=>e.checked],
+ ["beepSquawk","change","beepSquawk",e=>e.checked],
+ ["beepStorm","change","beepStorm",e=>e.checked],
+ ["beepPrintOk","change","beepPrintOk",e=>e.checked],
+ ["beepPrintFail","change","beepPrintFail",e=>e.checked],
+ ["airports","change","airports",e=>+e.value],
  ["planeAlertMode","change","planeAlertMode",e=>+e.value],
  ["windowOn","change","windowOn",e=>e.checked],
  ["windowWidth","change","windowWidth",e=>+e.value],
@@ -1239,7 +1355,7 @@ function wireAutoSave(){
 async function load(){
  const r=await fetch("/api/config");CFG=await r.json();
  setLang(CFG.lang);
- $("ver").textContent="v"+CFG.version;
+ $("ver").textContent="v"+CFG.version;$("fwCheck").checked=CFG.fwCheck!==false;$("ntfyOn").checked=!!CFG.ntfyOn;$("ntfyTopic").value=CFG.ntfyTopic||"";$("ntfyName").value=CFG.ntfyName||"";$("ntfyServer").value=CFG.ntfyServer||"https://ntfy.sh";for(const k of ["ntfyPlane","ntfyMil","ntfyStorm","ntfyPrint","ntfyFw"])$(k).checked=CFG[k]!==false;$("beepOn").checked=!!CFG.beepOn;for(const k of ["beepPlane","beepMil","beepSquawk","beepStorm","beepPrintOk","beepPrintFail"])$(k).checked=!!CFG[k];fwNewUi();
  // The WiFi card is shown in BOTH modes. Hiding it once connected meant that
  // swapping a router forced you back to the touchscreen, or to a factory reset.
  $("cardWifi").classList.remove("hide");
@@ -1273,7 +1389,7 @@ async function load(){
  BANDS_M=(CFG.altBands||[2000,6000,10000]).slice();
  (CFG.altColors||[0xF800,0xFC00,0xFFE0,0x001F]).forEach((v,i)=>$("ac"+i).value=rgb565ToHex(v));
  $("stormOnly").checked=!!CFG.stormOnly;$("stormDbz").value=CFG.stormDbz||20;$("stormKm").value=CFG.stormKm||50;
- $("planeAlert").checked=!!CFG.planeAlert;$("planeAlertKm").value=CFG.planeAlertKm||5;$("planeAlertSec").value=CFG.planeAlertSec||15;$("planeAlertMode").value=CFG.planeAlertMode||0;
+ $("planeAlert").checked=!!CFG.planeAlert;$("planeAlertKm").value=CFG.planeAlertKm||5;$("planeAlertSec").value=CFG.planeAlertSec||15;$("milAlert").checked=!!CFG.milAlert;$("milAlertKm").value=CFG.milAlertKm||50;$("airports").value=String(CFG.airports??1);$("planeAlertMode").value=CFG.planeAlertMode||0;
  $("windowOn").checked=!!CFG.windowOn;
  $("windowWidth").value=CFG.windowWidth||90;$("windowKm").value=CFG.windowKm||15;
  $("haEnabled").checked=!!CFG.haEnabled;haInfo();
@@ -1321,7 +1437,7 @@ async function status(){
   ["Heap",s.heap+" B"],["PSRAM",s.psram+" B"],["Restart",s.resetReason],
   ["ADS-B",s.adsb],["Radar",s.radar],[D[L].scrForecast,s.forecast],
   [D[L].scrPrice,s.price],[D[L].scrMix,s.mix],
-  [D[L].stormSt,s.storm],[D[L].planeWatchSt,s.planeWatch],[D[L].printSt,s.printWatch],[D[L].fxSt,s.fx],[D[L].crSt,s.crypto],[D[L].routeSt,s.route],
+  [D[L].stormSt,s.storm],[D[L].planeWatchSt,s.planeWatch],[D[L].printSt,s.printWatch],[D[L].fxSt,s.fx],[D[L].crSt,s.crypto],[D[L].routeSt,s.route],[D[L].ntfySt,s.ntfy],
   [D[L].timezone,s.timezone],
   ["Firmware","v"+s.version],[D[L].board,s.board]];
  printStatus(s.print);

@@ -5,6 +5,8 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "Settings.h"
+#include "SerialOut.h"
+#include "CHMU.h"   // coverage box for RADAR_SRC_AUTO
 #include "Lang.h"
 #include <Preferences.h>
 #include <string.h>
@@ -59,7 +61,7 @@ static uint16_t s_scrMask = (1 << SCREEN_CLOCK_I) | (1 << SCREEN_PLANES_I) |
                             (1 << SCREEN_METEO_I) | (1 << SCREEN_FORECAST_I);
 static uint16_t s_autoRot = 0;
 static uint8_t  s_dotsHide = 0;               // 0.9.1: seconds, 0 = always shown
-static uint8_t s_radarSrc = RADAR_SRC_CHMU;
+static uint8_t s_radarSrc = RADAR_SRC_AUTO;
 static bool    s_mtLegend = true;
 static bool    s_route = true;                // 0.9.1: "from - to" in the aircraft detail
 
@@ -90,6 +92,18 @@ static bool     s_stOnly = false;
 static uint8_t  s_stDbz  = STORM_DBZ_DEFAULT;
 static uint16_t s_stKm   = STORM_KM_DEFAULT;
 static bool     s_paOn   = false;
+static bool     s_milOn  = false;
+static uint16_t s_milKm  = MIL_ALERT_KM_DEFAULT;
+static bool     s_fwChk  = true;
+static bool     s_nfOn   = false;
+static char     s_nfSrv[96] = "https://ntfy.sh";
+static char     s_nfTop[64] = "";
+static char     s_nfName[32] = "";
+static uint8_t  s_nfMask = NTFY_F_ALL;
+static char     s_nfFwSeen[16] = "";
+static bool     s_bzOn   = false;
+static uint8_t  s_bzMask = BEEP_F_DEFAULT;
+static uint8_t  s_apts   = 1;
 static uint16_t s_paKm   = PLANE_ALERT_KM_DEFAULT;
 static uint16_t s_paSec  = PLANE_ALERT_SEC_DEFAULT;
 static uint8_t  s_paMode = PA_MODE_DETAIL;   // 0.9.9: see Settings.h
@@ -195,7 +209,7 @@ void Settings_Begin() {
     }
     s_dotsHide = prefs.getUChar("dotsH", 0);
     if (s_dotsHide > 60) s_dotsHide = 60;
-    s_radarSrc = prefs.getUChar("radSrc", RADAR_SRC_CHMU);
+    s_radarSrc = prefs.getUChar("radSrc", RADAR_SRC_AUTO);
     s_mtLegend = prefs.getBool("mtLeg", true);
     s_route    = prefs.getBool("route", true);
     s_priceFee = prefs.getUShort("priceFee", 0);
@@ -217,6 +231,18 @@ void Settings_Begin() {
     s_stDbz  = prefs.getUChar("stDbz", STORM_DBZ_DEFAULT);
     s_stKm   = prefs.getUShort("stKm", STORM_KM_DEFAULT);
     s_paOn   = prefs.getBool("paOn", false);
+    s_milOn  = prefs.getBool("milOn", false);
+    s_milKm  = prefs.getUShort("milKm", MIL_ALERT_KM_DEFAULT);
+    s_fwChk  = prefs.getBool("fwChk", true);
+    s_nfOn   = prefs.getBool("nfOn", false);
+    if (prefs.isKey("nfSrv")) prefs.getString("nfSrv", s_nfSrv, sizeof(s_nfSrv));
+    if (prefs.isKey("nfTop")) prefs.getString("nfTop", s_nfTop, sizeof(s_nfTop));
+    if (prefs.isKey("nfName")) prefs.getString("nfName", s_nfName, sizeof(s_nfName));
+    s_nfMask = prefs.getUChar("nfMask", NTFY_F_ALL);
+    s_bzOn   = prefs.getBool("bzOn", false);
+    s_bzMask = prefs.getUChar("bzMask", BEEP_F_DEFAULT);
+    if (prefs.isKey("nfFw"))  prefs.getString("nfFw", s_nfFwSeen, sizeof(s_nfFwSeen));
+    s_apts   = prefs.getUChar("apts", 1);
     s_paKm   = prefs.getUShort("paKm", PLANE_ALERT_KM_DEFAULT);
     s_paSec  = prefs.getUShort("paSec", PLANE_ALERT_SEC_DEFAULT);
     // 0.9.9: 0.9.8 stored a checkbox; "no detail" there is "radar only" here.
@@ -232,7 +258,7 @@ void Settings_Begin() {
     s_haOn   = prefs.getBool("haOn", HA_DEFAULT_ON);
     s_prOn   = prefs.getBool("prOn", false);
     s_prType = prefs.getUChar("prType", PRINT_TYPE_PRUSA);
-    if (s_prType > PRINT_TYPE_KLIPPER) s_prType = PRINT_TYPE_PRUSA;
+    if (s_prType > PRINT_TYPE_LAST) s_prType = PRINT_TYPE_PRUSA;
     if (prefs.isKey("prHost")) prefs.getString("prHost", s_prHost, sizeof(s_prHost));
     if (prefs.isKey("prUser")) prefs.getString("prUser", s_prUser, sizeof(s_prUser));
     s_prExp  = prefs.getBool("prExp", false);
@@ -278,7 +304,7 @@ void Settings_Begin() {
 
   if (s_altMax == 0) s_altMax = 60000;
   if (s_autoRot > 3600) s_autoRot = 3600;
-  if (s_radarSrc > RADAR_SRC_MAX) s_radarSrc = RADAR_SRC_CHMU;
+  if (s_radarSrc > RADAR_SRC_MAX) s_radarSrc = RADAR_SRC_AUTO;
   if (s_clkFont > CLOCK_FONT_MAX) s_clkFont = CLOCK_FONT_DEFAULT;
   if (!(s_altBand[0] < s_altBand[1] && s_altBand[1] < s_altBand[2])) {
     s_altBand[0] = ALT_BAND1_M_DEFAULT; s_altBand[1] = ALT_BAND2_M_DEFAULT; s_altBand[2] = ALT_BAND3_M_DEFAULT;
@@ -287,7 +313,7 @@ void Settings_Begin() {
     prefs.putUShort("autoRS", s_autoRot);
     prefs.remove("autoR");           // the old key would only confuse later
     prefs.end();
-    if (s_autoRot) Serial.printf("Nastaveni: stridani prevedeno na %u s\n", s_autoRot);
+    if (s_autoRot) SerialOut.printf("Nastaveni: stridani prevedeno na %u s\n", s_autoRot);
   }
   Lang_Set(s_lang);
 }
@@ -475,9 +501,17 @@ void    Settings_SetDotsHideSec(uint8_t s) {
 }
 
 // --- Weather radar ----------------------------------------------------------
-uint8_t Settings_RadarSource() { return s_radarSrc; }
+uint8_t Settings_RadarSourceSet() { return s_radarSrc; }
+uint8_t Settings_RadarSource() {
+  if (s_radarSrc != RADAR_SRC_AUTO) return s_radarSrc;
+  // The same box as StormWatch_InCoverage(): where the CHMU picture has data.
+  const double la = Settings_Lat(), lo = Settings_Lon();
+  const bool chmu = lo >= CHMU_LON_LEFT && lo <= CHMU_LON_DATA_RIGHT &&
+                    la >= CHMU_LAT_BOTTOM && la <= CHMU_LAT_DATA_TOP;
+  return chmu ? RADAR_SRC_CHMU : RADAR_SRC_RAINVIEWER;
+}
 void    Settings_SetRadarSource(uint8_t s) {
-  s_radarSrc = (s <= RADAR_SRC_MAX) ? s : RADAR_SRC_CHMU;
+  s_radarSrc = (s <= RADAR_SRC_MAX) ? s : RADAR_SRC_AUTO;
   putU8("radSrc", s_radarSrc);
 }
 
@@ -498,6 +532,87 @@ void     Settings_SetStormKm(uint16_t km) {
 }
 
 // --- Aircraft nearby, window ------------------------------------------------
+bool     Settings_MilAlert() { return s_milOn; }
+void     Settings_SetMilAlert(bool on) { if (on != s_milOn) { s_milOn = on; putBool("milOn", on); } }
+uint16_t Settings_MilAlertKm() { return s_milKm; }
+void     Settings_SetMilAlertKm(uint16_t km) {
+  if (km < 5) km = 5;
+  if (km > MIL_ALERT_KM_MAX) km = MIL_ALERT_KM_MAX;
+  if (km != s_milKm) { s_milKm = km; putU16("milKm", km); }
+}
+uint8_t  Settings_Airports() { return s_apts; }
+void     Settings_SetAirports(uint8_t v) { if (v > 2) v = 2; if (v != s_apts) { s_apts = v; putU8("apts", v); } }
+bool        Settings_NtfyOn() { return s_nfOn; }
+void        Settings_SetNtfyOn(bool on) { if (on != s_nfOn) { s_nfOn = on; putBool("nfOn", on); } }
+const char* Settings_NtfyServer() { return s_nfSrv; }
+void        Settings_SetNtfyServer(const char* s) {
+  // http(s)://host[:port][/path] - no spaces; empty = back to ntfy.sh.
+  char v[sizeof(s_nfSrv)] = "";
+  size_t n = 0;
+  for (const char* p = s ? s : ""; *p && n < sizeof(v) - 1; p++)
+    if ((unsigned char)*p > ' ') v[n++] = *p;
+  v[n] = '\0';
+  if (!v[0] || (strncmp(v, "http://", 7) && strncmp(v, "https://", 8))) strcpy(v, "https://ntfy.sh");
+  if (strcmp(v, s_nfSrv)) { strcpy(s_nfSrv, v); putStr("nfSrv", s_nfSrv); }
+}
+const char* Settings_NtfyTopic() { return s_nfTop; }
+void        Settings_SetNtfyTopic(const char* t) {
+  // ntfy topics: letters, digits, '-' and '_' (it goes into JSON and a URL).
+  char v[sizeof(s_nfTop)] = "";
+  size_t n = 0;
+  for (const char* p = t ? t : ""; *p && n < sizeof(v) - 1; p++) {
+    const char c = *p;
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_')
+      v[n++] = c;
+  }
+  v[n] = '\0';
+  if (strcmp(v, s_nfTop)) { strcpy(s_nfTop, v); putStr("nfTop", s_nfTop); }
+}
+const char* Settings_NtfyName() { return s_nfName; }
+void        Settings_SetNtfyName(const char* t) {
+  // Any text (UTF-8 too) without control characters, trimmed, at most 31 bytes,
+  // never cut in the middle of a UTF-8 character.
+  char v[sizeof(s_nfName)] = "";
+  size_t n = 0;
+  const char* p = t ? t : "";
+  while (*p == ' ') p++;
+  for (; *p; p++) {
+    const unsigned char c = (unsigned char)*p;
+    if (c < 0x20 || c == 0x7F) continue;
+    size_t len = 1;                                   // bytes of this character
+    if (c >= 0xF0) len = 4; else if (c >= 0xE0) len = 3; else if (c >= 0xC0) len = 2;
+    if (n + len > sizeof(v) - 1) break;
+    for (size_t i = 0; i < len && p[i]; i++) v[n++] = p[i];
+    p += len - 1;
+  }
+  while (n > 0 && v[n - 1] == ' ') n--;
+  v[n] = '\0';
+  if (strcmp(v, s_nfName)) { strcpy(s_nfName, v); putStr("nfName", s_nfName); }
+}
+bool        Settings_NtfyPlane() { return s_nfMask & NTFY_F_PLANE; }
+bool        Settings_NtfyMil()   { return s_nfMask & NTFY_F_MIL; }
+bool        Settings_NtfyStorm() { return s_nfMask & NTFY_F_STORM; }
+bool        Settings_NtfyPrint() { return s_nfMask & NTFY_F_PRINT; }
+bool        Settings_NtfyFw()    { return s_nfMask & NTFY_F_FW; }
+void        Settings_SetNtfyFlag(uint8_t bit, bool on) {
+  const uint8_t m = on ? (s_nfMask | bit) : (s_nfMask & ~bit);
+  if (m != s_nfMask) { s_nfMask = m; putU8("nfMask", m); }
+}
+bool        Settings_BeepOn() { return s_bzOn; }
+void        Settings_SetBeepOn(bool on) { if (on != s_bzOn) { s_bzOn = on; putBool("bzOn", on); } }
+bool        Settings_BeepFlag(uint8_t bit) { return (s_bzMask & bit) != 0; }
+void        Settings_SetBeepFlag(uint8_t bit, bool on) {
+  const uint8_t m = on ? (s_bzMask | bit) : (s_bzMask & ~bit);
+  if (m != s_bzMask) { s_bzMask = m; putU8("bzMask", m); }
+}
+const char* Settings_NtfyFwSeen() { return s_nfFwSeen; }
+void        Settings_SetNtfyFwSeen(const char* v) {
+  strncpy(s_nfFwSeen, v ? v : "", sizeof(s_nfFwSeen) - 1);
+  s_nfFwSeen[sizeof(s_nfFwSeen) - 1] = '\0';
+  putStr("nfFw", s_nfFwSeen);
+}
+bool     Settings_FwCheck() { return s_fwChk; }
+void     Settings_SetFwCheck(bool on) { if (on != s_fwChk) { s_fwChk = on; putBool("fwChk", on); } }
 bool     Settings_PlaneAlert() { return s_paOn; }
 void     Settings_SetPlaneAlert(bool on) { s_paOn = on; putBool("paOn", on); }
 uint16_t Settings_PlaneAlertKm() { return s_paKm; }
@@ -544,7 +659,7 @@ bool        Settings_PrintOn()   { return s_prOn; }
 void        Settings_SetPrintOn(bool on) { s_prOn = on; putBool("prOn", on); s_prGen++; }
 uint8_t     Settings_PrintType() { return s_prType; }
 void        Settings_SetPrintType(uint8_t t) {
-  if (t > PRINT_TYPE_KLIPPER) return;
+  if (t > PRINT_TYPE_LAST) return;
   s_prType = t; putU8("prType", t); s_prGen++;
 }
 const char* Settings_PrintHost() { return s_prHost; }
@@ -993,6 +1108,26 @@ void Settings_ToJson(JsonObject o) {
   o["planeAlert"]    = s_paOn;
   o["planeAlertKm"]  = s_paKm;
   o["planeAlertSec"] = s_paSec;
+  o["milAlert"]      = s_milOn;
+  o["milAlertKm"]    = s_milKm;
+  o["fwCheck"]       = s_fwChk;
+  o["ntfyOn"]        = s_nfOn;
+  o["ntfyServer"]    = s_nfSrv;
+  o["ntfyTopic"]     = s_nfTop;
+  o["ntfyName"]      = s_nfName;      // removed again from the export file
+  o["ntfyPlane"]     = (s_nfMask & NTFY_F_PLANE) != 0;
+  o["ntfyMil"]       = (s_nfMask & NTFY_F_MIL) != 0;
+  o["ntfyStorm"]     = (s_nfMask & NTFY_F_STORM) != 0;
+  o["ntfyPrint"]     = (s_nfMask & NTFY_F_PRINT) != 0;
+  o["ntfyFw"]        = (s_nfMask & NTFY_F_FW) != 0;
+  o["beepOn"]        = s_bzOn;
+  o["beepPlane"]     = (s_bzMask & BEEP_F_PLANE) != 0;
+  o["beepMil"]       = (s_bzMask & BEEP_F_MIL) != 0;
+  o["beepSquawk"]    = (s_bzMask & BEEP_F_SQUAWK) != 0;
+  o["beepStorm"]     = (s_bzMask & BEEP_F_STORM) != 0;
+  o["beepPrintOk"]   = (s_bzMask & BEEP_F_PRINT_OK) != 0;
+  o["beepPrintFail"] = (s_bzMask & BEEP_F_PRINT_FAIL) != 0;
+  o["airports"]      = s_apts;
   o["planeAlertMode"] = s_paMode;
   o["windowOn"]    = s_winOn;
   o["windowWidth"] = s_winW;
@@ -1109,6 +1244,26 @@ bool Settings_FromJson(JsonObjectConst in) {
   setIf("planeAlert",   [](JsonVariantConst v){ Settings_SetPlaneAlert(v.as<bool>()); });
   setIf("planeAlertKm", [](JsonVariantConst v){ Settings_SetPlaneAlertKm(v.as<uint16_t>()); });
   setIf("planeAlertSec",[](JsonVariantConst v){ Settings_SetPlaneAlertSec(v.as<uint16_t>()); });
+  setIf("milAlert",     [](JsonVariantConst v){ Settings_SetMilAlert(v.as<bool>()); });
+  setIf("milAlertKm",   [](JsonVariantConst v){ Settings_SetMilAlertKm(v.as<uint16_t>()); });
+  setIf("ntfyOn",       [](JsonVariantConst v){ Settings_SetNtfyOn(v.as<bool>()); });
+  setIf("ntfyServer",   [](JsonVariantConst v){ Settings_SetNtfyServer(v | ""); });
+  setIf("ntfyTopic",    [](JsonVariantConst v){ Settings_SetNtfyTopic(v | ""); });
+  setIf("ntfyName",     [](JsonVariantConst v){ Settings_SetNtfyName(v | ""); });
+  setIf("ntfyPlane",    [](JsonVariantConst v){ Settings_SetNtfyFlag(NTFY_F_PLANE, v.as<bool>()); });
+  setIf("ntfyMil",      [](JsonVariantConst v){ Settings_SetNtfyFlag(NTFY_F_MIL, v.as<bool>()); });
+  setIf("ntfyStorm",    [](JsonVariantConst v){ Settings_SetNtfyFlag(NTFY_F_STORM, v.as<bool>()); });
+  setIf("ntfyPrint",    [](JsonVariantConst v){ Settings_SetNtfyFlag(NTFY_F_PRINT, v.as<bool>()); });
+  setIf("ntfyFw",       [](JsonVariantConst v){ Settings_SetNtfyFlag(NTFY_F_FW, v.as<bool>()); });
+  setIf("beepOn",        [](JsonVariantConst v){ Settings_SetBeepOn(v.as<bool>()); });
+  setIf("beepPlane",     [](JsonVariantConst v){ Settings_SetBeepFlag(BEEP_F_PLANE, v.as<bool>()); });
+  setIf("beepMil",       [](JsonVariantConst v){ Settings_SetBeepFlag(BEEP_F_MIL, v.as<bool>()); });
+  setIf("beepSquawk",    [](JsonVariantConst v){ Settings_SetBeepFlag(BEEP_F_SQUAWK, v.as<bool>()); });
+  setIf("beepStorm",     [](JsonVariantConst v){ Settings_SetBeepFlag(BEEP_F_STORM, v.as<bool>()); });
+  setIf("beepPrintOk",   [](JsonVariantConst v){ Settings_SetBeepFlag(BEEP_F_PRINT_OK, v.as<bool>()); });
+  setIf("beepPrintFail", [](JsonVariantConst v){ Settings_SetBeepFlag(BEEP_F_PRINT_FAIL, v.as<bool>()); });
+  setIf("fwCheck",      [](JsonVariantConst v){ Settings_SetFwCheck(v.as<bool>()); });
+  setIf("airports",     [](JsonVariantConst v){ Settings_SetAirports(v.as<uint8_t>()); });
   // An export from 0.9.8 has the checkbox; the newer key, when there, wins.
   setIf("planeAlertDetail",[](JsonVariantConst v){ Settings_SetPlaneAlertMode(v.as<bool>() ? PA_MODE_DETAIL : PA_MODE_RADAR); });
   setIf("planeAlertMode",[](JsonVariantConst v){ Settings_SetPlaneAlertMode(v.as<uint8_t>()); });
@@ -1205,7 +1360,7 @@ void Settings_ClearAll() {
   s_metric = false; s_lang = LANG_CZ; Lang_Set(s_lang);
   s_scrMask = (1 << SCREEN_CLOCK_I) | (1 << SCREEN_PLANES_I) |
               (1 << SCREEN_METEO_I) | (1 << SCREEN_FORECAST_I);
-  s_autoRot = 0; s_dotsHide = 0; s_radarSrc = RADAR_SRC_CHMU; s_mtLegend = true; s_route = true;
+  s_autoRot = 0; s_dotsHide = 0; s_radarSrc = RADAR_SRC_AUTO; s_mtLegend = true; s_route = true;
   s_priceFee = 0; s_priceVat = 0;
   strncpy(s_mixCC, MIX_COUNTRY_DEFAULT, sizeof(s_mixCC) - 1);
   s_fxHome[0] = '\0'; s_fxList[0] = '\0'; s_crList[0] = '\0'; s_cgKey[0] = '\0';
@@ -1216,6 +1371,9 @@ void Settings_ClearAll() {
   s_altCol[0] = ALT_COL0_DEFAULT; s_altCol[1] = ALT_COL1_DEFAULT;
   s_altCol[2] = ALT_COL2_DEFAULT; s_altCol[3] = ALT_COL3_DEFAULT;
   s_stOnly = false; s_stDbz = STORM_DBZ_DEFAULT; s_stKm = STORM_KM_DEFAULT;
+  s_milOn = false; s_milKm = MIL_ALERT_KM_DEFAULT; s_fwChk = true; s_apts = 1;
+  s_nfOn = false; strcpy(s_nfSrv, "https://ntfy.sh"); s_nfTop[0] = '\0'; s_nfName[0] = '\0'; s_nfMask = NTFY_F_ALL; s_nfFwSeen[0] = '\0';
+  s_bzOn = false; s_bzMask = BEEP_F_DEFAULT;
   s_paOn = false; s_paKm = PLANE_ALERT_KM_DEFAULT; s_paSec = PLANE_ALERT_SEC_DEFAULT; s_paMode = PA_MODE_DETAIL;
   s_winOn = false; s_winW = WINDOW_WIDTH_DEFAULT; s_winKm = WINDOW_KM_DEFAULT;
   s_haOn = HA_DEFAULT_ON;

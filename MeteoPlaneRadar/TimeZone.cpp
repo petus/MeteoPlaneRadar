@@ -5,6 +5,7 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "TimeZone.h"
+#include "SerialOut.h"
 #include "Config.h"
 
 #include <time.h>
@@ -64,7 +65,7 @@ void TimeZone_SetOffset(int seconds) {
   // Sanity. Real offsets run from -12:00 to +14:00; anything else is a parse
   // accident and must not be allowed to move the clock.
   if (seconds < -12 * 3600 || seconds > 14 * 3600) {
-    Serial.printf("CAS: ignoruji nesmyslny posun %d s\n", seconds);
+    SerialOut.printf("CAS: ignoruji nesmyslny posun %d s\n", seconds);
     return;
   }
 
@@ -84,5 +85,5 @@ void TimeZone_SetOffset(int seconds) {
   snprintf(tz, sizeof(tz), "UTC%c%d:%02d", sign, mag / 3600, (mag % 3600) / 60);
   applyTz(tz);
   s_fromNet = true;
-  Serial.printf("CAS: posun %+d s, TZ=\"%s\"\n", seconds, s_tz);
+  SerialOut.printf("CAS: posun %+d s, TZ=\"%s\"\n", seconds, s_tz);
 }

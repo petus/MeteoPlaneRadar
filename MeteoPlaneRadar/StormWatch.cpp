@@ -5,6 +5,7 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "StormWatch.h"
+#include "SerialOut.h"
 #include "CHMU.h"
 #include "Settings.h"
 #include "Config.h"
@@ -181,7 +182,10 @@ static bool analyse(uint8_t* data, size_t size) {
 }
 
 void StormWatch_Tick() {
-  const bool wanted = Settings_StormOnly() || Settings_HaEnabled();
+  // Also for the phone: a storm notice (ntfy) needs the same watch.
+  const bool wanted = Settings_StormOnly() || Settings_HaEnabled() ||
+                      (Settings_NtfyOn() && Settings_NtfyStorm() && Settings_NtfyTopic()[0]) ||
+                      (Settings_BeepOn() && Settings_BeepFlag(BEEP_F_STORM));   // the buzzer
   if (!wanted) { s_active = false; return; }
   const unsigned long now = millis();
   if ((long)(now - s_nextCheck) < 0) return;
@@ -240,7 +244,7 @@ void StormWatch_Tick() {
     Status_Set(ST_STORM, "%s %s: max %d dBZ", s_active ? "BOURKA" : "klid",
                s_frameTime.c_str(), (int)s_maxDbz);
   }
-  Serial.printf("Bourka: %s, max %.0f dBZ, %d px >= %d dBZ do %u km\n",
+  SerialOut.printf("Bourka: %s, max %.0f dBZ, %d px >= %d dBZ do %u km\n",
                 s_active ? "ANO" : "ne", s_maxDbz, s_pixels, s_thr, (unsigned)Settings_StormKm());
   s_nextCheck = millis() + STORM_PERIOD_MS;
 }

@@ -110,15 +110,15 @@ static void field(const char* s, int x, int y, uint8_t size, uint16_t col) {
 
 // A number with its unit beside it. The pair claims its space together, so a
 // unit can never be drawn without the number it belongs to.
-static void valueWithUnit(const char* val, const char* unit,
+static bool valueWithUnit(const char* val, const char* unit,
                           int x, int y, uint16_t col) {
-  if (!val || !*val) return;
+  if (!val || !*val) return false;
   const int vw  = Layout_TextW(val, 2);
   const int uw  = (unit && *unit) ? Layout_TextW(unit, 1) : 0;
   const int gap = uw ? 3 : 0;
   const int tot = vw + gap + uw;
 
-  if (!Layout_Claim(x - 2, y - 2, tot + 4, LY_CHAR_H(2) + 4)) return;
+  if (!Layout_Claim(x - 2, y - 2, tot + 4, LY_CHAR_H(2) + 4)) return false;
 
   gfx->setTextSize(2);
   gfx->setTextColor(col);
@@ -131,6 +131,7 @@ static void valueWithUnit(const char* val, const char* unit,
     gfx->setCursor(x + vw + gap, y + 8);   // sits on the baseline of the digits
     gfx->print(unit);
   }
+  return true;
 }
 
 // The row label. One string, one size: the labels are now self-explanatory
@@ -142,7 +143,7 @@ static void rowLabel(const char* s, int y, uint16_t col) {
 
 // Shared tail of both row kinds: icon, temperature, rain, wind.
 static void drawValues(int y, int code, const char* temp, uint16_t tempCol,
-                       float precip, float wind, int iconR) {
+                       float precip, float wind, int iconR, int windDir = -1) {
   char buf[16];
 
   if (Layout_Claim(COL_ICON - iconR, y - iconR + 8, 2 * iconR, 2 * iconR))
@@ -159,7 +160,12 @@ static void drawValues(int y, int code, const char* temp, uint16_t tempCol,
 
   if (wind >= WIND_SHOW_KMH) {
     snprintf(buf, sizeof(buf), "%d", (int)lroundf(wind));
-    valueWithUnit(buf, "km/h", COL_WIND, y, C_GRAY);
+    // "km/h SZ" when the direction is known and the row has room for it.
+    char unit[16];
+    const char* d = Forecast_DirText(windDir);
+    snprintf(unit, sizeof(unit), d[0] ? "km/h %s" : "km/h", d);
+    if (!valueWithUnit(buf, unit, COL_WIND, y, C_GRAY) && d[0])
+      valueWithUnit(buf, "km/h", COL_WIND, y, C_GRAY);
   }
 }
 
@@ -172,25 +178,27 @@ static void drawNowRow(int y) {
   if (Forecast_HourCount() < 1 && !Forecast_CurrentValid()) return;
 
   float temp, precip, wind;
-  int   code;
+  int   code, wdir;
 
   if (Forecast_CurrentValid()) {
     temp   = Forecast_CurrentTemp();
     precip = Forecast_CurrentPrecip();
     wind   = Forecast_CurrentWind();
     code   = Forecast_CurrentCode();
+    wdir   = Forecast_CurrentWindDir();
   } else {
     temp   = hrs[0].temp;
     precip = hrs[0].precip;
     wind   = hrs[0].wind;
     code   = hrs[0].code;
+    wdir   = hrs[0].windDir;
   }
 
   rowLabel(T(S_NOW), y + 7, C_WHITE);
 
   char tbuf[12];
   snprintf(tbuf, sizeof(tbuf), "%d %s", (int)lroundf(temp), OUTSIDE_DEG_TEXT);
-  drawValues(y + 7, code, tbuf, WxIcon_Color(code), precip, wind, 11);
+  drawValues(y + 7, code, tbuf, WxIcon_Color(code), precip, wind, 11, wdir);
 }
 
 // --- Window rows ------------------------------------------------------------

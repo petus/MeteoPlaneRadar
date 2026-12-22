@@ -12,6 +12,8 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "PrintWatch.h"
+#include <freertos/idf_additions.h>   // xTaskCreatePinnedToCoreWithCaps
+#include <esp_heap_caps.h>
 #include "PrintParse.h"
 #include "Settings.h"
 #include "Config.h"
@@ -229,6 +231,68 @@ static PrintState pollPrusa(const Cfg& c, PrintInfo& n) {
 }
 
 // -----------------------------------------------------------------------------
+//  OctoPrint
+// -----------------------------------------------------------------------------
+// /api/job for the state, progress and file; /api/printer for temperatures
+// (409 while OctoPrint is not connected to the printer - then no temperatures).
+// OctoPrint has no "finished" state: after a job it is "Operational" again with
+// the completion at 100 %, which is what reads as finished here.
+static PrintState pollOctoPrint(const Cfg& c, PrintInfo& n) {
+  JsonDocument f, d;
+  f["state"] = true;
+  f["progress"]["completion"] = true; f["progress"]["printTime"] = true; f["progress"]["printTimeLeft"] = true;
+  f["job"]["file"]["display"] = true; f["job"]["file"]["name"] = true;
+  f["job"]["estimatedPrintTime"] = true;
+  f["job"]["filament"]["tool0"]["volume"] = true;
+  f["error"] = true;
+  const int code = getJson(c, "/api/job", f, d);
+  if (code != 200) return failState(code);
+  String st = d["state"] | "";
+  if (!d["state"].is<const char*>()) return PS_BADREPLY;
+  st.toLowerCase();
+  n.message[0] = '\0';
+  const double comp = d["progress"]["completion"] | -1.0;
+  n.pct = comp < 0 ? -1 : (float)comp;
+  n.elapsedS = d["progress"]["printTime"] | -1;
+  n.remainS  = d["progress"]["printTimeLeft"] | -1;
+  const char* fn = d["job"]["file"]["display"] | (d["job"]["file"]["name"] | "");
+  PrintParse_CleanName(n.file, sizeof(n.file), fn, true);
+
+  if      (st.indexOf("error") >= 0) {
+    n.state = PS_FAILED;
+    strncpy(n.message, d["error"] | "Error", sizeof(n.message) - 1);
+    n.message[sizeof(n.message) - 1] = '\0';
+  }
+  else if (st.indexOf("cancel") >= 0) n.state = PS_CANCELLED;
+  else if (st.indexOf("paus") >= 0)   n.state = PS_PAUSED;          // "Paused", "Pausing"
+  else if (st.indexOf("print") >= 0 || st.indexOf("finishing") >= 0 || st.indexOf("resum") >= 0)
+    n.state = (comp <= 0 && n.elapsedS <= 0) ? PS_PREPARE : PS_PRINTING;
+  else if (st.indexOf("offline") >= 0 || st.indexOf("closed") >= 0) {
+    n.state = PS_IDLE;                                 // OctoPrint answers, the printer is not connected
+    strncpy(n.message, "OctoPrint: printer offline", sizeof(n.message) - 1);
+  }
+  else if (st.indexOf("operational") >= 0 && fn[0] && comp >= 99.9) {
+    n.state = PS_FINISHED;
+    n.remainS = 0;
+  }
+  else n.state = PS_IDLE;
+  if (n.state == PS_IDLE && !fn[0]) n.pct = -1;
+
+  JsonDocument f2, p;
+  f2["temperature"]["tool0"]["actual"] = true; f2["temperature"]["tool0"]["target"] = true;
+  f2["temperature"]["bed"]["actual"] = true;   f2["temperature"]["bed"]["target"] = true;
+  if (getJson(c, "/api/printer?exclude=state,sd", f2, p) == 200) {
+    n.tNoz  = p["temperature"]["tool0"]["actual"] | NAN;
+    n.tNozT = p["temperature"]["tool0"]["target"] | NAN;
+    n.tBed  = p["temperature"]["bed"]["actual"] | NAN;
+    n.tBedT = p["temperature"]["bed"]["target"] | NAN;
+  } else {
+    n.tNoz = n.tNozT = n.tBed = n.tBedT = NAN;
+  }
+  return n.state;
+}
+
+// -----------------------------------------------------------------------------
 //  Klipper
 // -----------------------------------------------------------------------------
 static void urlEncode(const char* s, char* out, size_t cap) {
@@ -350,7 +414,9 @@ static void task(void*) {
     PrintInfo n;
     lock(); n = s_info; unlock();
     n.type = c.type;
-    const PrintState got = (c.type == PRINT_TYPE_KLIPPER) ? pollKlipper(c, n) : pollPrusa(c, n);
+    const PrintState got = (c.type == PRINT_TYPE_KLIPPER)   ? pollKlipper(c, n)
+                         : (c.type == PRINT_TYPE_OCTOPRINT) ? pollOctoPrint(c, n)
+                         :                                    pollPrusa(c, n);
     n.state = got;
     const uint32_t now = millis();
 
@@ -423,7 +489,11 @@ void PrintWatch_Begin() {
   // Core 0, beside the WiFi stack, at a low priority: the display loop on
   // core 1 never waits for it. 10 kB is plenty for HTTPClient + a filtered
   // JsonDocument (the documents themselves live on the heap).
-  xTaskCreatePinnedToCore(task, "printwatch", 10240, nullptr, 1, &s_task, 0);
+  // The stack (10 kB) lives in PSRAM: internal RAM is what TLS handshakes need,
+  // and this task only talks plain HTTP on the LAN and parses JSON.
+  if (xTaskCreatePinnedToCoreWithCaps(task, "printwatch", 10240, nullptr, 1, &s_task, 0,
+                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS)
+    xTaskCreatePinnedToCore(task, "printwatch", 10240, nullptr, 1, &s_task, 0);
 }
 
 void PrintWatch_Tick(bool screenShown) {
@@ -501,7 +571,7 @@ void PrintWatch_StatusText(char* out, size_t cap) {
     case PS_UNKNOWN:  snprintf(out, cap, "zjistuji..."); break;
     case PS_OFFLINE:  snprintf(out, cap, "nedostupna (%ux), dalsi pokus za %ld s", i.fails, next < 0 ? 0 : next); break;
     case PS_AUTH:     snprintf(out, cap, "chybi nebo nesedi heslo / API klic"); break;
-    case PS_BADREPLY: snprintf(out, cap, "odpovida, ale ne jako %s", i.type == PRINT_TYPE_KLIPPER ? "Moonraker" : "PrusaLink"); break;
+    case PS_BADREPLY: snprintf(out, cap, "odpovida, ale ne jako %s", i.type == PRINT_TYPE_KLIPPER ? "Moonraker" : i.type == PRINT_TYPE_OCTOPRINT ? "OctoPrint" : "PrusaLink"); break;
     case PS_PRINTING: case PS_PAUSED: case PS_PREPARE:
       snprintf(out, cap, "%s %d %%, zbyva %ld min", PrintState_Name(i.state),
                i.pct < 0 ? 0 : (int)i.pct, i.remainS < 0 ? -1L : (long)(i.remainS / 60));

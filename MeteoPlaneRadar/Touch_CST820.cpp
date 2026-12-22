@@ -8,6 +8,7 @@
 //  Board:   Waveshare ESP32-S3-Touch-LCD-2.1 (round 480x480 display, ST7701)
 // =============================================================================
 #include "Touch_CST820.h"
+#include "SerialOut.h"
 #include "TCA9554.h"
 #include "Display_ST7701.h"   // LCD_WIDTH / LCD_HEIGHT
 #include "Config.h"           // TOUCH_DEBUG
@@ -66,10 +67,10 @@ bool CST820_Init() {
   // Try reading the chip ID (register 0xA7) as a communication test.
   uint8_t id = 0;
   if (readRegs(0xA7, &id, 1)) {
-    Serial.printf("CST820 ID: 0x%02X\n", id);
+    SerialOut.printf("CST820 ID: 0x%02X\n", id);
     return true;
   }
-  Serial.println("CST820 nereaguje na I2C");
+  SerialOut.println("CST820 nereaguje na I2C");
   return false;
 }
 

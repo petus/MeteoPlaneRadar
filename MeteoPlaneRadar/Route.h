@@ -64,6 +64,14 @@ void       Route_Tick();
 void       Route_SetPollFn(void (*fn)());
 
 RouteState Route_GetState();
+
+// The route of one aircraft right now, for a phone notification - independent
+// of what the display shows. A cached answer comes back at once; otherwise the
+// same two sources are asked, one after the other, from loop(). The answer
+// joins the cache, so opening the detail afterwards costs nothing.
+// Returns ROUTE_OK (out filled), ROUTE_NONE (no usable route / no callsign /
+// sources down) or ROUTE_WAIT (not now - no WiFi or memory; ask again later).
+RouteState Route_Lookup(const char* callsign, float lat, float lon, RouteInfo* out);
 const RouteInfo* Route_Get();   // platne, dokud je stav ROUTE_OK
 
 // Vrati true prave jednou po tom, co Route_Tick() dopsal vysledek, a priznak

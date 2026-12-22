@@ -39,9 +39,10 @@
 #define __QRCODE_H_
 
 #ifndef __cplusplus
-typedef unsigned char bool;
-static const bool false = 0;
-static const bool true = 1;
+// C: bool from the standard header. The library used to typedef its own,
+// which C23 (the default of the GCC in ESP32 core 4.x) forbids - bool, true
+// and false are keywords there.
+#include <stdbool.h>
 #endif
 
 #include <stdint.h>
