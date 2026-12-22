@@ -1,626 +1,470 @@
 # MeteoPlaneRadar
 
-**A clock, live aircraft radar, precipitation radar, weather forecast and
-electricity prices on a round touchscreen.** Runs on a single Waveshare
-ESP32-S3-Touch-LCD-2.1 or ESP32-S3-Touch-LCD-2.8C board and is configured from
-a browser.
+**A clock, aircraft radar, precipitation radar, weather forecast and
+electricity prices on a round touchscreen.** Runs on the Waveshare
+ESP32-S3-Touch-LCD-2.1 and ESP32-S3-Touch-LCD-2.8C boards and is configured
+from a browser.
 
-> Built by **[chiptron.cz](https://chiptron.cz)** with Claude AI.
-> Czech version of this document: [README.md](README.md)
+> Developed by **[chiptron.cz](https://chiptron.cz)** with Claude AI.
+> Czech version: **[README.md](README.md)**
 
-> Do you like this project? It is free and open-source but you may support me by **https://buymeacoffee.com/chiptroncz**
-
-![Obrazovky](https://github.com/petus/MeteoPlaneRadar/blob/main/obrazovky.png)
-
+> The project is free. If you want to support it, you can buy me a coffee at **https://buymeacoffee.com/chiptroncz**.
 
 ---
 
-## Switch it to English
+![Screens](https://github.com/petus/MeteoPlaneRadar/blob/main/obrazovky.png)
 
-The device ships in Czech. There are two ways to change that, and both stick
-across restarts.
+## Switching to English
 
-### On the device
+The device starts in Czech. Either way below works and survives a restart:
 
-1. **Long-press the right half of the screen** until you reach **Nastaveni**
-   (Settings) — it is the last screen in the cycle.
-2. Near the bottom there are three wide buttons. Press the **middle** one,
-   labelled **`Jazyk: cestina`**.
-3. It immediately becomes **`Language: English`** and the whole interface
-   follows. Pressing it again cycles on to Slovak (0.8.6) and back to Czech.
-
-### In the browser
-
-1. Open `http://meteoplaneradar.local/` (the address is also printed on the
-   Settings screen).
-2. Top right there is a language selector — choose **English**.
-
-The page and the device both switch immediately; there is nothing to save.
-
-The same selector appears in the setup portal during first-time WiFi
-configuration, so you can switch before anything else.
-
-> The built-in display font is 7-bit ASCII. Czech is therefore drawn without
-> diacritics; English renders exactly as written.
-
----
-
-## What it is
-
-A standalone WiFi device with a round 480×480 touchscreen. Put it on a shelf
-next to your monitor and a glance tells you what is flying overhead and whether
-it is about to rain.
-
-It is not a phone and does not try to be one.
+- **On the device:** long-press the right half of the screen until you reach
+  **Nastaveni** (Settings, the last screen) and press the middle button
+  **`Jazyk: cestina`**. Each press switches the language (English, Slovak,
+  Czech).
+- **In the browser:** open `http://meteoplaneradar.local/` and choose
+  **English** in the language selector at the top right. The same selector is
+  in the setup portal during the first WiFi setup.
 
 ## What it does
 
 | Screen | Shows | Source |
 | --- | --- | --- |
-| **Clock** | time, date, name day (CZ/SK), current weather, seconds ring | Open-Meteo |
-| **Aircraft** | aircraft around you, tap for details and route | adsb.fi, adsb.lol, adsbdb |
+| **Clock** | time, date, week number, name day (CZ/SK), weather with wind and its direction, seconds ring | Open-Meteo |
+| **Aircraft** | aircraft around you with an icon by type, airports, military aircraft marked, flight detail with route and full type name | adsb.fi, adsb.lol, adsbdb |
 | **Weather radar** | animated precipitation | CHMI, CHMI masked or RainViewer |
-| **Forecast** | now, two 3-hour windows, today and six more days, air quality and pollen | Open-Meteo |
-| **Electricity price** | spot price on a quarter-hour dial, today and tomorrow | OTE via spotovaelektrina.cz |
-| **Generation** | what the grid is running on, renewable share, load, export | Energy-Charts (Fraunhofer ISE) |
-| **3D print** | print progress on a ring, time left, material, temperature graph | your printer (PrusaLink, Moonraker) |
-| **Exchange rates** | up to 6 currencies in your home currency, change against the previous fixing | CNB (for CZK), ECB otherwise |
-| **Crypto** | up to 6 coins in your home currency, change over 24 h | CoinGecko |
-| **Settings** | brightness, map orientation, units, language | — |
+| **Forecast** | now, +3 h, +6 h, today, tomorrow and further days, air quality and pollen | Open-Meteo |
+| **Electricity price** | spot price on a 24-hour dial, today and tomorrow | OTE via spotovaelektrina.cz |
+| **Electricity generation** | what the grid runs on, renewable share, load, export (the source is 1–2 h behind, the data time is on the screen) | ENTSO-E via energy-charts |
+| **3D print** | print progress on a ring, time left, material, temperature graph | your printer (PrusaLink, Moonraker, OctoPrint) |
+| **Exchange rates** | up to 6 currencies in your home currency with the change since the previous rate | CNB (for CZK), otherwise ECB |
+| **Crypto** | up to 6 coins in your home currency with the change over 24 h | CoinGecko |
+| **Settings** | brightness, map orientation, units, language | – |
 
-Any screen except Settings can be switched off in the browser; Settings is
-always reachable.
+Every screen except Settings can be switched off; Settings is always there. The
+interface is in Czech, Slovak or English. The display typeface is chosen in the
+browser: smooth Inter, Poppins, Inter thin (with diacritics), or the original
+pixel font.
 
-Both energy screens are **off after an update** — turn them on in the browser.
-While a screen is off the device never asks for its data at all.
-
-### Clock
-
-Date, large time, current weather with temperature and rain, wind speed below.
-A **seconds ring** runs around the rim — off, dots, a continuous line, or a
-comet with a fading tail. Clock and seconds colours are configurable.
-
-**Typeface** (0.8.0): the time, date, temperature and wind are drawn from real
-font outlines with 16 levels of anti-aliasing — **Inter** (default),
-**Poppins**, **Inter thin**, or the original pixel font. The digits are
-tabular, so the time does not shift sideways as the minutes change, and the
-Czech date keeps its accents.
-
-No Home Assistant and no sensor: the weather comes from the same request the
-forecast screen makes anyway.
-
-There is **no NTP client**. The time is taken from the `Date` header of the
-HTTP responses the device makes regardless.
-
-The **time zone** rides along with the forecast: Open-Meteo returns the offset
-for your own coordinates, so it costs no extra request and nothing to set. Until
-the first fetch the rule compiled into `TZ_INFO` in `Config.h` applies, which is
-Central European Time. If the offset from the network matches what is already in
-force, the compiled-in rule stays — so a Czech device keeps real daylight-saving
-dates rather than freezing at one offset. Otherwise the device switches to the
-fixed offset the server reported. The current value is on the web status page.
-
-### Aircraft
-
-Aircraft icons are colour-coded by flight level. Since 0.8.0 the three
-boundaries and the four colours can be changed on the Aircraft tab; the
-defaults are:
-
-| Altitude | Colour | Typically |
-| --- | --- | --- |
-| Below 2 km | Red | Approach and departure, helicopters, light aircraft |
-| 2 to 6 km | Orange | Climb, descent, regional traffic |
-| 6 to 10 km | Yellow | Lower cruise levels |
-| 10 km and up | Blue | Long-haul cruise |
-
-An aircraft not reporting its altitude is drawn grey, not red. The boundaries
-and colours can be changed in the browser. The legend under the aircraft count,
-the boundaries and the altitude filter follow the units option (0.8.7): km and
-m with metric units, thousands of feet ("kft") and ft with aviation units.
-
-The **icon follows the airframe** (0.8.0), after the scheme of
-[adsb-radar.com](https://adsb-radar.com/help/icons.html): helicopters have a
-rotor disc, gliders long thin wings, an A380 is visibly bigger than a Cessna.
-The kind comes from the ICAO type code adsb.fi sends (A20N, B738, EC35...), or
-from the ADS-B emitter category when the type is unknown; anything else keeps
-the original arrow.
-
-**Aircraft nearby** (0.8.0, Aircraft tab since 0.8.6): the Aircraft screen leaves the
-automatic cycling and instead jumps in for a set time (default 15 s) whenever an
-aircraft comes within a set distance (default 5 km) - with that aircraft's
-detail already open - then the cycling carries on where it was. Each aircraft
-is shown once per 15 minutes. *What to show* (0.9.9) sets the course of it: **the
-detail at once**, **the radar first, then the detail**, or **the radar only**.
-On the radar the aircraft gets a cyan ring and its distance shows under the
-clock; with the radar first, the radar takes a quarter of the time set (at
-least 5 s, at most 15 s, never more than half) and the detail the rest. Since
-0.9.9 the detail also carries a large icon of the aircraft, turned to its
-track.
-
-**Window view** (0.8.0, Aircraft tab): the width of the view and how far you can
-see. Since 0.8.6 the window faces the bearing at the top of the radar (see Map
-orientation below) - one setting instead of two that could disagree. An aircraft in the view takes priority for
-the alert over a nearer one you cannot see from the window. The sector is drawn
-on the radar.
-
-Tap one for the detail panel: altitude, speed, track, climb rate, aircraft type,
-registration and where it is flying from and to. It updates live while open.
-
-**Emergency squawks** 7500 (hijack), 7600 (radio failure) and 7700 (general
-emergency) can be watched for. Such an aircraft gets a double red ring and a red
-banner replaces the aircraft count. There are also filters — altitude range,
-only aircraft with a callsign — and a **watched callsign or ICAO address** that
-is highlighted in green. Filters affect drawing only; they never hide an
-emergency or a watched aircraft.
-
-**Map orientation:** the `Nahore` / `Top` row in Settings sets which compass
-bearing is at the top of the screen. Set the direction you are looking out of
-the window and an aircraft seen to the left of the roof appears to the left on
-the display. Eight positions, 45° apart. In the browser it is the *Window faces
-(top of the radar)* field, and the window view uses the same bearing. The weather radar deliberately does not
-rotate — a precipitation map is read north-up.
-
-### Weather radar
-
-The device downloads the last six frames at five-minute intervals and loops
-them, so you can see where the rain is heading. Each frame carries its time
-("now" or "−X min" plus HH:MM), and there is an intensity legend in dBZ and
-mm/h.
-
-Ranges: 25, 50, 100, 200 km and the whole Czech Republic.
-
-**Three sources, switchable in the browser:**
-
-- **CHMI** (default) — sharper, but the data ends just beyond the Czech border.
-  With a location abroad the screen stays blank. Shows every echo the radars
-  see, at full colour.
-- **CHMI masked** (0.8.0) — the same composite, but CHMI checks it against the
-  2 km PseudoCAPPI: only where the rain actually reaches the ground is it drawn
-  at full colour; rain evaporating on the way down and distant storm anvils
-  come out paler. Better for "will it rain here?", while plain CHMI is better
-  for watching storms.
-- **RainViewer** — European and global coverage, also free and keyless. Coarser:
-  their tiles stop at zoom 7, roughly 790 metres per pixel, so closer ranges are
-  built from what is available. That is genuinely all the detail there is.
-
-The legend switches with the source and says which one you are reading — each
-radar has its own palette, so the same yellow means 40 dBZ on one scale and 35
-on the other.
-
-**Radar only when a storm is coming** (0.8.0, Weather radar tab): the weather radar
-joins the automatic cycling only while an echo of at least a set strength
-(default 20 dBZ) lies within a set distance (default 50 km). The newest CHMI
-frame is checked every five minutes; two clear frames in a row drop the radar
-out again. Works even with the weather radar screen switched off. CHMI data
-only, so Czechia and a little beyond.
-
-### Forecast
-
-**Now**, then two three-hour windows written as the hours they cover
-(`14-17h`), then **today** and six further days labelled by weekday and date
-(`We 16.9.`). Each row has a vector weather icon derived from the WMO code,
-temperature, precipitation and wind. Within a window the temperature is the
-mean, precipitation the sum, wind the peak and the icon the worst of the hours
-in it. Days show maximum and minimum. Every value carries its unit.
-
-### Electricity price
-
-The Czech spot price on a round dial. Since 1 October 2025 the market trades in
-**quarter-hour blocks**, so the dial has 96 sectors rather than 24, coloured
-from cheap to expensive across that day's own range. The middle shows the block
-you are in; tap a sector to read any other. Below it the cheapest and the
-dearest block of the day, each with its time.
-
-Tomorrow's prices appear once the exchange publishes them, usually early
-afternoon; until then that half of the screen says so instead of guessing.
-
-The figure is the **exchange price**, not your bill. Your own margin in CZK/MWh
-and VAT go in on the Energy tab, and the screen states which of the two numbers
-it is showing so nobody compares it with an invoice and concludes the device is
-broken.
-
-This screen is **Czech only** — the source serves no other market — and with a
-location outside the Czech Republic it switches itself off rather than showing
-figures that do not apply to you.
-
-### Generation
-
-A donut of what the grid is running on right now: nuclear, coal, gas, solar,
-wind, hydro, biomass and the rest, each labelled with its name and share. In the
-middle the renewable share, and below it load, together with import or export.
-
-Any European country can be chosen on the Energy tab, or `eu` for the whole
-union. Unknown generation types from the source are counted as "other" and
-logged rather than silently dropped, and the screen cross-checks the total
-against load plus export — if those disagree by more than a little, it says so
-instead of drawing a confident pie of wrong numbers.
-
-### Air quality and pollen
-
-Three lines at the bottom of the forecast screen: the **European AQI**, **PM2.5**
-in µg/m³, and **pollen** — the strongest of alder, birch and grass, with the
-species named. Pollen is a European product and simply does not appear
-elsewhere.
-
----
+Both energy screens are off by default (switch them on in the browser), and
+while they are off the device does not download their data. The price shown is
+the **exchange price**, not what you pay. Your own margin and VAT can be added
+on the Energy tab. The price screen covers the Czech market only.
 
 ## Hardware
 
-**Waveshare ESP32-S3-Touch-LCD-2.1** or **ESP32-S3-Touch-LCD-2.8C** — ESP32-S3R8
-(8 MB PSRAM, 16 MB flash), round 480×480 IPS display with an ST7701 controller,
-TCA9554 I/O expander. Touch is a CST820 on the 2.1 and a GT911 on the 2.8C.
-One board and a USB-C cable; nothing to solder or wire.
+**Waveshare ESP32-S3-Touch-LCD-2.1** or **ESP32-S3-Touch-LCD-2.8C** –
+ESP32-S3R8 (8 MB PSRAM, 16 MB flash), round 480×480 display with an ST7701
+controller, TCA9554 I/O expander. Touch is a CST820 (2.1) or a GT911 (2.8C).
+All you need is the board and a USB-C cable, nothing to solder.
 
-The two boards are pin-for-pin identical and **one binary runs on both** — at
-boot the firmware asks the touch controller who it is and picks the panel init
-sequence and the timing from the answer. Which board it settled on is in the
-serial log at startup and in the status table in the browser. If it ever gets it
-wrong on your board (a dead touch controller, most likely), `BOARD_FORCE` in
-`Config.h` pins it down.
+The two boards are pin-for-pin identical and **one binary runs on both**. The
+firmware recognises the board at startup by its touch controller; which one it
+found is in the serial log and on the web status page. If it ever gets it
+wrong, set it with `BOARD_FORCE` in `Config.h`.
 
-## First run
+---
 
-1. Flash the firmware (below) and power the board.
-2. Join the open WiFi network **`MeteoPlaneRadar`** — a QR code is shown on the
-   display.
-3. Open `http://192.168.4.1/`, pick your home network and save.
+## First start
 
-The access point stays up until you enter a network. Without a connection the
-device has nothing to fetch and nothing to show.
+1. Flash the firmware (see below) and power the board.
+2. Join the open WiFi network **`MeteoPlaneRadar`** (a QR code is on the
+   display).
+3. Open `http://192.168.4.1/`, choose your WiFi and save.
 
-If a network is already remembered and the device just failed to join it at
-boot (the router was still starting after a power cut, say), it checks every
-two minutes whether the network is back and joins it. After 30 minutes with
-nobody on the access point it restarts.
+The access point stays up until you enter a network. If a network is already
+saved and the device only failed to join it at startup (the router was still
+booting after a power cut, say), it checks every two minutes whether the
+network is back and joins it. After 30 minutes with nobody on the access
+point the device restarts.
 
-Afterwards the settings live at **`http://meteoplaneradar.local/`**, or at the
-IP address printed on the Settings screen.
+Once connected, the settings are at **`http://meteoplaneradar.local/`** or at
+the IP address shown on the Settings screen.
 
 ## Configuration in a browser
 
-The web interface runs permanently, in Czech, Slovak or English, and is split
-into tabs so it works on a phone: **Control** (switch screens and range
-remotely, device status, WiFi), **Location** (manual or by searching for a town
-name), **Screens** (which to show, auto-cycling, screen dots), **Display**
-(typeface, day and night brightness, sun-driven night mode, display off at
-night), **Clock** (seconds ring, colours, layout, name days), **Aircraft**
-(filters, squawks, watched callsign, map orientation, units, altitude colours,
-window view, aircraft nearby, icon legend), **Weather radar** (source, legend,
-radar only for storms), **Energy** (price margin and VAT, country for the
-generation screen), **Printer**, **Rates & Crypto**, **Home Assistant** and
-**System** (admin password, firmware update, settings
-backup, restart, factory reset, data sources).
+The web interface runs all the time. It sets the location (also by searching
+for a town), which screens to show and whether to cycle them, the radar
+source, the language (Czech, Slovak, English – for both the web and the
+display), day and night brightness, the clock look, aircraft filters and
+emergency squawk alerts. It also has a remote control (switching screens and
+range without touching the display), a status page, settings export and
+import, and the firmware update. The **Notifications** tab switches on phone
+notifications (ntfy) and buzzer beeps.
 
-Since 0.9.8 **everything is saved the moment you change it**; there is no
-general Save button any more. Three things take effect only after a restart:
-the location, the set of screens and the radar source. After changing one, a
-bar appears at the bottom with a **Restart now** button; if it is not used, the
-device restarts by itself 2 minutes after the last such change (until then it
-runs with the old settings, so several things can be changed in one go). Only
-WiFi, the saved networks, the printer's details, the CoinGecko key and the
-admin password have buttons of their own.
+**Everything is saved the moment you change it.** Three things take effect
+only after a restart: the location, the set of screens and the radar source.
+After changing one, a bar with a **Restart now** button appears at the bottom;
+if you don't use it, the device restarts by itself 2 minutes after the last
+such change. Only WiFi, the saved networks, the printer details, the CoinGecko
+key and the admin password have buttons of their own.
 
-Since 0.9.8 **each screen has its own tab**, shown only while the screen is
-switched on in the Screens tab. The
-exceptions are features that work with their screen off: aircraft nearby, radar
-only for storms and the printer watch keep their tab while they are on. The
-Display tab (Appearance before 0.9.8) holds only what applies to the whole
-display. Settings of a feature that is switched off are
-hidden, and each hint shows one sentence with the rest under "More".
-
-The status page reports IP, signal strength, uptime, free memory, the reason for
-the last restart and the outcome of the last fetch from each source — diagnostics
-without a serial cable.
+**Each screen has its own tab** (Clock, Aircraft, Weather radar, Energy,
+Printer, Rates & Crypto), visible only while the screen is on. The exceptions
+are features that work with their screen off: aircraft nearby, radar only for
+storms and the printer watch. The Display tab holds what applies to the whole
+display: brightness, night mode, display off at night and the typeface.
 
 ### Password
 
-The password is optional and **there is none by default**, which means firmware
+The password is **optional and there is none by default**, so the firmware
 update, settings import and factory reset are open to anyone who can reach the
-device. Set one in the System tab, in the **Change the admin password** card
-with its own button: leave *current password* empty the first time and type the
-new one twice. An empty new password removes the protection. The **Admin
-password** field at the top only unlocks import and factory reset - it is never
-sent with other settings and can never change the password. The username on `/update` is
-`admin`.
+device's address. Set one on the System tab in the **Change the admin
+password** card: leave *Current password* empty the first time and enter the
+new one twice. An empty new password switches the protection off again. The
+**Admin password** field at the top unlocks export, import and factory reset.
+The user name on the `/update` page is `admin`.
 
-The password is **stored in the clear**, because the update page uses HTTP Basic
-and the library has to be given the real password. It protects against the
-household, not against someone who can read the flash.
+The password is stored unencrypted. It protects against others in the
+household, not against someone who reads the device's memory or listens on the
+network.
 
-**A forgotten password can only be cleared by holding the BOOT button at
-startup**, which is a factory reset and also erases WiFi.
+A **forgotten password** can only be cleared by holding **BOOT at startup
+(~3 s)**. That is a factory reset, so it also erases WiFi and all other
+settings.
 
 ## Controls
 
 | Gesture | Action |
 | --- | --- |
-| **Swipe** left/right | Change the range (aircraft, weather radar) |
-| **Short tap** | Select an aircraft; on the clock, toggle day/night |
-| **Long press, left half** | Previous screen |
-| **Long press, right half** | Next screen |
-| **Hold BOOT at startup (~3 s)** | Factory reset |
+| **Swipe** | change the range (aircraft, weather radar) |
+| **Short tap** | select an aircraft / day–night switch on the clock |
+| **Long press left / right** | previous / next screen |
+| **BOOT at startup (~3 s)** | factory reset |
 
-Screens and range can also be changed from the browser, without touching the
-glass.
+The `Nahore` / `Top` row on the Settings screen sets **which compass direction
+is at the top** of the aircraft radar, i.e. where you look out of the window.
+In the browser it is the *Window faces* field; the window view is drawn from
+it too. The weather radar does not rotate.
 
-Since 0.9.3 the **clock layout** can be chosen on the Clock tab: basic, with
-the Sun and the Moon, or with the next hours' forecast. The Sun and Moon
-layout (since 0.9.7) has today's high/low in the weather row, then sunrise and
-sunset, then moonrise and moonset - the Moon's icon in that row shows its
-current phase. Both are for the location set
-in the web UI (or found from the IP address): the Sun times come with the
-Open-Meteo forecast, the Moon is worked out on the device. When the weather
-row does not fit, the wind is left out first - rain comes first.
+**Night and display off.** Night brightness switches on manually, by the sun,
+or by the clock (Display tab). The display can also switch off completely at a
+chosen time (e.g. 23:00–6:00). The device keeps running, a touch lights the
+display for 30 s and alerts light it if you allow it.
 
-Since 0.9.2 the **display can switch itself off at night** (Display tab, *Display
-off at night*, a window such as 23:00 – 6:00). A touch lights it for 30
-seconds, and alerts can light it too if you allow that. **Night brightness**
-can follow the sun, a fixed clock window, or be switched by hand. In Czech and
-Slovak the clock shows the **name day** above the date.
+**Clock layout** is chosen on the Clock tab: basic, with the Sun and Moon, or
+with the forecast for the next hours. The Sun and Moon variant shows today's
+max/min, sunrise and sunset, moonrise and moonset and the Moon phase, all for
+the configured location. On a day when the Moon does not set or rise, the
+nearest time after midnight is shown. When the weather line does not fit, the
+wind is left out first.
 
-Since 0.9.1 the **route** (from – to) in the aircraft detail can be switched
-off on the Aircraft tab. It is looked up by callsign and is sometimes wrong;
-switched off, it is neither shown nor looked up.
+**Name day** is shown on the clock above the date: in Czech from the Czech
+calendar, in Slovak from the Slovak one, not in English.
 
-Since 0.9.1 the **screen dots** at the top can hide themselves after a switch
-(Screens tab, *Screen dots at the top*: always, or hide after 3, 5 or 10 s). A
-touch, a long press or a switch from the browser brings them back. They stay on
-the Settings screen, are not shown with an alert, and at night the auto
-cycling does not bring them up. The default is *always shown*, as before.
+**The aircraft route** (from–to) in the detail can be switched off on the
+Aircraft tab. It is looked up by callsign and is sometimes wrong.
 
----
+**Screen dots** at the top can hide themselves after switching (Screens tab:
+always, or hide after 3, 5 or 10 s). A touch, a long press or switching from
+the browser brings them back. The default is *always shown*.
 
-## Flashing
+## Weather radar
 
-**Over USB** (first flash and rescue): download `*.merged.bin` from Releases,
-connect the board to the connector marked **USB**, and flash it at
-[esp32flasher.chiptron.cz](https://esp32flasher.chiptron.cz) in Chrome or Edge.
+**Automatic** (default) picks the source by location: CHMI in Czechia,
+RainViewer abroad. The other options are for those who want one fixed source.
 
-**Over WiFi:** download `*.ino.bin` (the one **without** `merged`) and upload it
-at `http://meteoplaneradar.local/update`. The display goes dark during the
-write — the RGB panel streams its framebuffer from PSRAM and flash writes cut
-its data off — and lights back up when finished. A failed update leaves the
-previous version running.
+**CHMI** is sharper but covers only Czechia and its surroundings; with a
+location abroad the screen stays empty. It shows everything the radars see, at
+full colour.
 
-Versions older than 0.4 must be flashed over USB once; their flash layout has no
-room for an over-the-air update.
+**CHMI masked** is the same image, but CHMI compares it with measurements at
+2 km: only places where the rain really reaches the ground are at full colour,
+the rest (rain that evaporates on the way, anvils of distant storms) is paler.
+It answers "will it rain here?" better; plain CHMI is better for watching
+storms. **RainViewer** covers Europe and the world. At closer ranges the image
+is coarser, RainViewer has no more detail. The newest frame shows first, the
+animation loads in the background. The legend changes with the source.
 
-**Coming from 0.5.x?** The stored WiFi is not carried over — it used to be held
-by WiFiManager, which is no longer used. The device will bring up its own
-network once and you enter your WiFi again. Location, brightness and map
-orientation are kept.
+## Screen cycling: storm and aircraft nearby
 
-## 3D printer (0.9.0)
+Two options make the cycling smarter (the radar in the Weather radar card on
+the Screens tab, the aircraft on the Aircraft tab):
 
-> **⚠ Not tested with a real printer yet.** Parsing follows the published
-> PrusaLink and Moonraker documentation. If something does not fit, please
-> send the Printer line of the web status page.
+- **Radar only when a storm is coming**: the weather radar joins the cycling
+  only while an echo of at least the set strength (default 20 dBZ) is within
+  the set distance (default 50 km). The newest CHMI frame is checked every
+  5 minutes; after two calm frames the radar drops out again. Works even with
+  the weather radar screen switched off.
+- **Aircraft nearby**: when an aircraft comes within the set distance (default
+  5 km), the Aircraft screen is shown for the set time (default 15 s), then the
+  cycling carries on where it was. Each aircraft once per 15 minutes. *What to
+  show* sets the course: **the detail at once**, **the radar first, then the
+  detail**, or **the radar only**. On the radar the aircraft gets a cyan ring.
 
-The device can watch one 3D printer on the local network: **Prusa** through
-PrusaLink (MK4, MK3.9, XL, MINI, CORE One, older MK3S with an RPi) or
-**Klipper** through Moonraker. Set it up on the **Printer** tab: type, IP
-address (for Klipper optionally with a port, 7125 by default) and for Prusa
-the user and password from the printer menu or an API key.
+**Military aircraft** (Aircraft tab) always have an orange ring on the map.
+The alert for them is switched on separately, has its own distance (default
+50 km) and works even without the aircraft-nearby alert.
 
-The **3D print** screen is **off after an update** — turn it on on the Screens
-tab. It joins the rotation only while a print is running. It shows a ring of
-elapsed against remaining time, the same as numbers including the finish
-time, the material from the file and a graph of nozzle and bed temperature
-for the last 30 minutes.
+**Airports** (Aircraft tab): the runway and the airport code are drawn on the
+map. Choose *Large and medium* or *Also small airfields*; small ones appear
+only at closer ranges so the map does not get crowded.
 
-Alerts on **print finished, print error and print paused** work even with the
-screen off. The display switches to 3D print and holds the alert until
-touched (at most 30 minutes, then a coloured dot stays on the clock). At night
-you choose night brightness with blinking, full brightness, or calm without
-blinking.
+**Window view** (Aircraft tab): the width of the view and how far you can see.
+The window faces the direction at the top of the radar (see Controls). An
+aircraft in the view takes priority for the alert over a nearer one you
+cannot see from the window. The sector is drawn on the aircraft radar.
 
-**The password, user and API key are kept across restarts** (in flash, which
-is not encrypted). They are never sent back to the browser. They go into the
-settings export and are taken from an import only when *Include the password
-and API key in the settings export and import* is ticked; such an export then
-asks for the admin password, if one is set.
+## 3D printer
 
-Nothing is ever sent to the printer; the device only reads. An unreachable
-printer does not slow the display or the web UI: requests run in a task of
-their own with short timeouts, and while the printer does not answer it is
-asked once a minute (once every 5 minutes after an hour).
+> **⚠ Not yet tested with a real printer.** Reading follows the documentation
+> of PrusaLink, Moonraker and OctoPrint. If something does not fit, please send
+> the Printer line from the web status page.
 
-## Exchange rates (0.9.6)
+The device can watch one 3D printer on the local network: **Prusa** via
+PrusaLink (MK4, MK3.9, XL, MINI, CORE One, older MK3S with an RPi), **Klipper**
+via Moonraker or **OctoPrint** (with an API key). Set it up on the **Printer**
+tab: type, IP address (for Klipper optionally with a port, default 7125), for
+Prusa the user name and password from the printer's menu (PrusaLink in the
+network settings) or an API key.
 
-The **Exchange rates** screen is off after an update - switch it on in the
-Screens tab and set it up in the **Rates & Crypto** tab. It shows up to six currencies:
-what each costs in your home currency, with an arrow for the change against
-the previous fixing.
+The **3D print** screen is off by default; switch it on on the Screens tab. It
+joins the cycling only while a print is running. It shows a ring of elapsed
+and remaining time, the same as numbers including the finish time, the
+material from the file and a graph of nozzle and bed temperature for the last
+30 minutes.
 
-The source follows the home currency: **CZK** uses the Czech National Bank
-fixing, every other one (EUR, PLN, HUF, CHF, GBP, DKK, SEK, NOK, RON, USD) the
-**ECB** reference rates, with a rate between two non-euro currencies worked
-out through the euro. "Automatic" home currency means Czech -> CZK, Slovak ->
-EUR, English -> the currency of the country chosen for the generation mix
-(EUR otherwise). Rates are published once per working day (CNB ~14:30, ECB
-~16:00), so the device asks rarely. The home currency and the selection are
-part of the settings export and import.
+Alerts for **print finished, error and pause** work even with the screen off.
+The display switches to 3D print and holds the alert until you touch it (at
+most 30 minutes, then a coloured dot stays on the clock). At night you choose
+night brightness with blinking, full brightness, or calm without blinking.
 
-## Cryptocurrencies and source outages (0.9.7)
+**The password, user name and API key are remembered across restarts** (in
+flash, which is not encrypted). They are never sent back to the browser. They
+go into the settings export and import only after ticking *Password and API
+key in export and import too*; such an export then needs the admin password,
+if one is set.
 
-The **Crypto** screen (also off after an update) shows up to 6 coins in the
-same home currency with the change over 24 hours, from CoinGecko without a
-key, once every 10 minutes. An optional Demo key goes in the Rates & Crypto tab and is
-not exported. Millions are written as "2.05 M".
+Nothing is ever sent to the printer, the device only reads. An unreachable
+printer does not slow down the display or the web.
 
-When a source is down, a screen with nothing to show says "Source
-unavailable" and when it tries again; a screen with data keeps showing it and
-marks it as old.
+## Exchange rates
+
+The **Exchange rates** screen is off by default; switch it on on the Screens
+tab and set it up on the **Rates & Crypto** tab. It shows up to six
+currencies: their price in your home currency and an arrow with the change
+since the previous rate.
+
+The source follows the home currency. For **CZK** it is the **CNB** foreign
+exchange rates, for the others (EUR, PLN, HUF, CHF, GBP, DKK, SEK, NOK, RON,
+USD) the **ECB** reference rates; a rate between two non-euro currencies is
+calculated via the euro. Home currency "automatic" means: Czech → CZK, Slovak
+→ EUR, English → the currency of the country chosen for electricity
+generation (otherwise EUR).
+
+Rates are published once per working day (CNB around 14:30, ECB around 16:00).
+
+## Crypto and source outages
+
+The **Crypto** screen (off by default) shows up to 6 coins in the same home
+currency and the change over 24 hours. The source is CoinGecko without a key,
+once every 10 minutes; an optional Demo key goes on the Rates & Crypto tab and
+is not stored in the export.
+
+When a source does not work, a screen without data says "Source unavailable"
+and when it will try again; a screen with data keeps showing it and marks it
+as old.
 
 ## Several WiFi networks
 
-Since 0.8.0 the device remembers up to **three networks**. They are entered on
-the Control tab and can be typed in while out of range. At boot the strongest
-one in range is tried first; when the link drops, after a minute the other
-saved networks are tried.
+The device remembers up to **three networks**. They are entered on the Control
+tab and can be added even when the network is out of range. At startup the
+strongest reachable one is used; after a lost connection the others are tried
+after a minute.
 
 ## Home Assistant
 
-> **⚠ Not tested with a real Home Assistant.** The format follows the
-> documentation of the RESTful integration, but nobody has pointed one at the
-> device yet. Please report anything that does not fit.
+> **⚠ Not yet tested with a real Home Assistant.** The format follows the
+> documentation of the RESTful integration but has not been verified. If
+> something does not fit, let me know.
 
-Home Assistant **pulls** the data from
+The device can offer its data to Home Assistant. **Home Assistant downloads
+the data itself** from
 
 ```
 http://meteoplaneradar.local/api/ha
 ```
 
-with its built-in **RESTful** integration - no MQTT, broker or add-on needed.
-Switch it on in the web UI on the **Home Assistant** tab, copy the ready-made
-block from there into `configuration.yaml` and restart Home Assistant. Sensors
-such as `MPR Teplota`, `MPR Bourka` and `MPR Nejblizsi letadlo` appear.
+(or from the device's IP address). No MQTT, broker or add-on is needed, the
+built-in **RESTful** integration is enough:
 
-The answer carries the current weather, today's min/max, sunrise and sunset,
-the storm watch (active, strongest echo, distance), the nearest aircraft
-(callsign, type, kind, distance, altitude, bearing, in the window or not), the
-aircraft count, the electricity price and the renewable share. It is
-read-only and needs no password. While it is on, the storm watch (one CHMI
-frame per 5 minutes) and a small aircraft poll (every 30 s) run too.
+1. In the device's web settings, on the **Home Assistant** tab, tick *Make
+   data available to Home Assistant*.
+2. Copy the prepared block from that tab and paste it into Home Assistant's
+   `configuration.yaml`.
+3. Restart Home Assistant. Sensors `MPR Teplota`, `MPR Bourka`,
+   `MPR Nejblizsi letadlo` and others appear.
 
-## For developers
+The answer looks like this (shortened):
 
-Arduino IDE with **ESP32 core 3.x** (built with 3.3.10). Libraries: **GFX
-Library for Arduino** (1.5.3 or newer, built with 1.6.9), **PNGdec** (1.1.4 or
-newer, built with 1.1.7), **ArduinoJson v7**; QRCode is bundled. `WebServer`, `DNSServer`,
-`ESPmDNS`, `Update` and `Preferences` come with the core. WiFiManager was
-dropped in 0.6.0, ElegantOTA in 0.6.2.
-
-Board settings: ESP32S3 Dev Module, **PSRAM: OPI** (without this the display
-stays black), Flash 16 MB QIO, **Partition Scheme: Custom** (`partitions.csv`,
-two app slots for OTA), USB CDC On Boot: Enabled. Or
-`arduino-cli compile --profile default MeteoPlaneRadar`.
-
-```
-MeteoPlaneRadar.ino   screen manager, touch, main loop
-Config.h              all tunable constants
-Settings.*            NVS settings + JSON for the web UI
-Lang.*                Czech, English and Slovak strings
-Layout.*              screen bands and collision checking
-WebConfig.* WebPage.h web server, API, captive portal, OTA
-Net.*                 shared HTTPS fetching
-Forecast.*            Open-Meteo: forecast, sun times, air quality
-Energy.*              spot electricity price and generation mix
-TimeZone.*            time zone from the location
-RainViewer.*          tile radar
-StormWatch.*          storm watch from the CHMI frame (0.8.0)
-PrintWatch.* PrintParse.*  3D printer watch (0.9.0)
-Fx.* FxParse.*        exchange rates, CNB / ECB (0.9.6)
-Crypto.*              cryptocurrencies from CoinGecko (0.9.7)
-RateTable.*           the rates / crypto table (0.9.7)
-SrcHealth.h           data source state, retries, data age (0.9.7)
-Moon.*                moonrise, moonset and phase, computed on the device (0.9.7)
-NameDay.* NameDays.h  name days on the clock (0.9.2)
-PlaneWatch.*          aircraft-nearby watch and window view (0.8.0)
-PlaneIcon.*           aircraft icons by type (0.8.0)
-AAFont.* ClockFonts.h anti-aliased clock typefaces (0.8.0)
-Screen*.{h,cpp}       individual screens
-tools/make_fonts.py   generates ClockFonts.h from TTF/OTF
-tools/make_namedays.py  generates NameDays.h (CZ/SK name days, 0.9.2)
-tools/textcheck/      text collision check on a PC (0.8.6)
-tools/printcheck/     printer reply parsing tests on a PC (0.9.0)
+```json
+{
+  "temperature": 12.4, "wind_kmh": 14, "precip_mm": 0, "weather_code": 3,
+  "today_min": 6.1, "today_max": 14.8, "sunrise": "06:41", "sunset": "16:52",
+  "screen": "clock",
+  "storm": { "active": false, "max_dbz": 16, "nearest_km": null, "frame": "10:05" },
+  "aircraft": { "count": 3, "alert": false, "callsign": "CSA1234", "type": "A20N",
+                "kind": "narrow-body", "distance_km": 4.2, "altitude_m": 3200,
+                "in_window": true },
+  "price_czk_kwh": 2.41, "renewable_pct": 18.5
+}
 ```
 
-**Why nothing overlaps:** each screen reserves its chrome before the map is
-drawn. Anything positioned by data — city labels, aircraft callsigns — must then
-claim its rectangle and is dropped if the space is taken. The `LY_*` constants in
-`Layout.h` keep the same elements on the same lines across screens. Since 0.8.6
-a data-positioned element cannot claim space past the rim of the round display
-either.
+The data is read-only and without a password; it says nothing that is not
+visible on the display. Screens and range can be switched from Home Assistant
+with `rest_command` calls to `/api/screen` and `/api/range`.
 
-**Text collision check (0.8.6):** `tools/textcheck/build.sh` builds the screens
-on a PC and draws each one in all three languages and all four typefaces. Where
-two texts overlap or a text runs past the edge of the display it prints a
-`TEXT: ...` line and exits non-zero. The same check can run on the device
-(`TEXT_CHECK 1` in `Config.h`); the reports then go to the serial line.
+## Phone notifications (ntfy)
 
-Serial log at 115200 Bd over the connector marked **USB**. The same information
-is on the web status page.
+Alerts can also go to your phone through the ntfy app (Android, iOS, free, no
+account): aircraft nearby, military aircraft, storm, 3D print and a new
+firmware version. On the Notifications tab in the browser, switch them on and
+let the page generate a topic, subscribe to the same topic in the ntfy app
+and send a test message. An aircraft notice also shows the type, operator,
+country and route. With more than one device, give each a name; it is shown
+at the start of the notification. Storm notices are not sent in night mode.
+
+## Beep
+
+The board can beep on alerts, each kind with its own pattern (aircraft,
+military aircraft, emergency squawk, storm, 3D print). It is off by default
+and is switched on on the Notifications tab. It stays quiet in night mode.
+
+## New firmware version
+
+Now and then the device checks GitHub for a newer release. If there is one,
+it says so on the Settings screen and in the browser (System tab, with a
+download link). Nothing is downloaded or installed by itself, and the check
+can be switched off. Not tested yet, as no newer release has been published.
 
 ---
 
-## Data sources and attribution
+## Flashing the firmware
 
-Personal, non-commercial use only unless you arrange otherwise. **Several of
-these require credit** — see [LICENSE.txt](LICENSE.txt) for the details.
+**Over USB** (first flash and recovery): download `*.merged.bin` from
+Releases, connect the board over USB-C and flash it at
+[esp32flasher.chiptron.cz](https://esp32flasher.chiptron.cz) in Chrome or
+Edge.
 
-| Data | Source | Note |
-| --- | --- | --- |
-| Aircraft, registration, type | [adsb.fi](https://adsb.fi) | Free, no key, personal use |
-| Route | [adsb.lol](https://adsb.lol), fallback [adsbdb](https://www.adsbdb.com) (0.9.7) | Free, no key; adsb.lol route data by [vradarserver/standing-data](https://github.com/vradarserver/standing-data) |
-| Precipitation (CZ) | [CHMI](https://opendata.chmi.cz) | Attribution required |
-| Precipitation (world) | [RainViewer](https://www.rainviewer.com) | Attribution required |
-| Weather, forecast, sun, air quality, geocoding, time zone | [Open-Meteo](https://open-meteo.com) | CC BY 4.0, attribution required, free tier non-commercial |
-| Electricity price | OTE via [spotovaelektrina.cz](https://spotovaelektrina.cz) | Free, no key; no attribution asked, and no warranty of any kind given |
-| Electricity generation | [Energy-Charts.info](https://energy-charts.info), Fraunhofer ISE | CC BY 4.0, **attribution required**; 2 requests/min per IP per endpoint |
-| Exchange rates | [Czech National Bank](https://www.cnb.cz) (CZK), [European Central Bank](https://data.ecb.europa.eu) (others) | Free, no key; source credited |
-| Cryptocurrencies | [CoinGecko](https://www.coingecko.com/en/api) | Keyless public API, ~5 calls/min per IP; **attribution required** |
-| Location by IP | [ip-api.com](http://ip-api.com) | Free tier non-commercial |
-| Map | Natural Earth (public domain), [GeoNames](https://www.geonames.org) (CC BY 4.0) | Attribution required |
-| Name days (built in) | [namedays-cs](https://github.com/OzzyCzech/namedays-cs) (Roman Ožana), [slovak-name-days](https://github.com/jozefgrencik/slovak-name-days) (Jozef Grenčík, official Slovak calendar) | MIT, copyright notices kept in LICENSE.txt |
+**Over WiFi**: download `*.ino.bin` (without `merged`) and upload it at
+`http://meteoplaneradar.local/update`. The display goes dark during the
+upload and lights up when it is done. The settings are kept.
 
-The same list, with working links, is in the device itself under the **System**
-tab. That panel is not decoration: GeoNames, CHMI, RainViewer, Open-Meteo and
-Energy-Charts all **require** their source to be credited, and RainViewer asks
-for a link back. A 480×480 panel has no room for a legible credit line, so the
-web page is where this project discharges that obligation. In a fork, replace
-it rather than delete it.
+---
 
-Two further notes:
+## For developers
 
-- Only the Energy-Charts `/public_power` endpoint is used. Their `/price`
-  endpoint is **not** uniformly CC BY 4.0 — for most bidding zones it is marked
-  private and internal use only, with commercial use prohibited unless licensed
-  from the original providers. This project deliberately gets its price
-  elsewhere.
-- spotovaelektrina.cz marks its hourly endpoints deprecated ("for new projects,
-  do not use") because they return averages of four quarter-hour blocks. The
-  firmware uses `get-prices-json-qh`.
+Arduino IDE, **ESP32 core 4.0.0**, libraries **GFX Library for Arduino** 1.7.0,
+**PNGdec** 1.1.6, **ArduinoJson** 7.4.3, QRCode (included).
+`WebServer`, `DNSServer`, `ESPmDNS`, `Update` and `Preferences` come with the
+core.
 
-**Aircraft icons:** the assignment of aircraft types to icon shapes follows
-the scheme of [ADS-B Radar](https://adsb-radar.com/help/icons.html). The
-shapes are drawn by the firmware; no icon files are used.
+IDE settings: ESP32S3 Dev Module, **PSRAM: OPI**, Flash 16 MB QIO,
+**Partition Scheme: Custom** (`partitions.csv`, two app slots for OTA),
+USB CDC On Boot: Enabled. Or `arduino-cli compile --profile default MeteoPlaneRadar`.
 
-## Licence
+```
+MeteoPlaneRadar.ino   screen manager, touch, main loop
+Config.h              tunable constants
+Settings.*            settings in NVS + JSON for the web
+Lang.*                Czech, English and Slovak strings
+Layout.*              screen bands and collision checks
+WebConfig.* WebPage.h web server, API, portal, OTA
+Net.*                 shared HTTPS download
+Forecast.*            Open-Meteo: forecast, sun, air quality
+Energy.*              spot electricity price and generation mix
+ADSB.* Route.*        aircraft from adsb.fi and their routes
+PlaneInfo.h           country of registration and operator for notifications
+Notify.*              phone notifications (ntfy)
+Buzzer.*              buzzer beeps
+FwCheck.*             check for a new version on GitHub
+Board.* Touch*.*      board detection and touch
+NightMode.*           night brightness and display off
+RainViewer.*          tiled radar
+StormWatch.*          storm watch from the CHMI frame
+PrintWatch.* PrintParse.*  3D printer watch
+Fx.* FxParse.*        CNB / ECB exchange rates
+Crypto.*              crypto from CoinGecko
+RateTable.*           table of rates and coins
+SrcHealth.h           data source state, retries and data age
+Moon.*                moonrise, moonset and phase, calculated on the device
+NameDay.* NameDays.h  name days on the clock
+PlaneWatch.*          aircraft nearby and window view
+PlaneIcon.*           aircraft icons by type
+AAFont.* ClockFonts.h smooth clock typeface
+Screen*.{h,cpp}       the individual screens
+tools/gen_airports.py generator of AirportsData.h from OurAirports data
+```
 
-**MIT** — see [LICENSE.txt](LICENSE.txt). It covers the source code and the
-binaries built from it. Since 0.6.2 the project has no copyleft dependency.
+**Why elements do not overlap:** a screen reserves its bands before the map is
+drawn. Anything placed by data (town labels, callsigns) then has to ask for
+room, and when it is taken it is not drawn at all. The `LY_*` constants in
+`Layout.h` keep the same elements on the same lines across screens. With
+`TEXT_CHECK 1` in `Config.h` the device reports texts that overlap or run past
+the edge of the display on the serial line.
 
-The clock typefaces (**Inter**, **Poppins**) are under the SIL Open Font
-License 1.1, which allows embedding them in firmware.
+**Time** comes from the `Date` header of the responses the device downloads
+anyway; NTP is not used. The time zone is `TZ_INFO` in `Config.h`.
 
-**MIT does not cover the data.** **GeoNames**, **CHMI**, **RainViewer**,
-**Open-Meteo** and **Energy-Charts.info** all require visible attribution, and
-the free Open-Meteo and adsb.fi APIs are for non-commercial use only. The OTE
-prices arrive through spotovaelektrina.cz, whose terms promise nothing about
-reliability, availability or correctness — read the number as information, not
-as a basis for trading. LICENSE.txt has the details — **read it in full before
-any commercial deployment.**
+The serial log (115200 Bd) goes to both USB-C connectors. The device state is
+also on the web status page.
 
-Beyond what the licence requires: if you build on this, I would be glad if you
-kept the **chiptron.cz** credit on the settings screen. A request, not a
-condition.
+---
+
+## Data sources
+
+For personal non-commercial use only; respect the providers' terms.
+
+**Aircraft, registration and type:** [adsb.fi](https://adsb.fi) · **routes:** [adsb.lol](https://adsb.lol), [adsbdb](https://www.adsbdb.com) ·
+**precipitation Czechia:** [CHMI](https://opendata.chmi.cz) ·
+**precipitation world:** [RainViewer](https://www.rainviewer.com) ·
+**weather, air quality, geocoding:** [Open-Meteo](https://open-meteo.com) ·
+**electricity prices:** OTE-ČR via [spotovaelektrina.cz](https://spotovaelektrina.cz) ·
+**electricity generation:** ENTSO-E via [energy-charts](https://api.energy-charts.info) (Fraunhofer ISE) ·
+**exchange rates:** [CNB](https://www.cnb.cz), [ECB](https://data.ecb.europa.eu) ·
+**crypto:** [Data provided by CoinGecko](https://www.coingecko.com/en/api) ·
+**location by IP:** [ip-api.com](http://ip-api.com) ·
+**map:** borders Natural Earth (public domain), towns [GeoNames](https://www.geonames.org) (CC BY 4.0), airports [OurAirports](https://ourairports.com/data/) (public domain) ·
+**time:** `Date` header (no NTP) ·
+**aircraft icon groups:** [ADS-B Radar](https://adsb-radar.com/help/icons.html) ·
+**name days:** [namedays-cs](https://github.com/OzzyCzech/namedays-cs) (Roman Ožana, MIT),
+[slovak-name-days](https://github.com/jozefgrencik/slovak-name-days) (Jozef Grenčík, MIT; official calendar of the Slovak Ministry of Culture)
 
 ## Contributors
 
 - **[Pájeníčko.cz](https://pajenicko.cz)**
   - **Support for the Waveshare ESP32-S3-Touch-LCD-2.8C.** The board is
-    identified at boot from its touch controller, so one binary runs on both
+    recognised at startup by its touch controller, so one binary runs on both
     the 2.1 and the 2.8C and nobody has to pick which file to flash.
-  - **The weather radar legend can be hidden** — a toggle in the web settings.
+  - **The weather radar legend can be hidden** (a switch in the web settings).
+- **Petr Gomola**
+  - **Phone notifications via ntfy** and the idea for more reliable downloads
+    over long uptimes, both from his modifications of the project. Thank you!
 
 ## Built on
 
-- [petus/MeteoPlaneRadar](https://github.com/petus/MeteoPlaneRadar) — this project
-- [ok1cdj/MeteoPlaneRadar](https://github.com/ok1cdj/MeteoPlaneRadar) — Ondra OK1CDJ's fork; the source of the RainViewer, forecast screen, screen toggles and auto-cycling ideas. His version also has an APRS screen and PlatformIO support
-- [CooLajz/waveshare-hodiny](https://github.com/CooLajz/waveshare-hodiny) — a Home Assistant dashboard on the same board; inspiration for the clock, seconds ring, night mode and web configuration
-- [MatixYo/ESP32-Plane-Radar](https://github.com/MatixYo/ESP32-Plane-Radar) — the original aircraft radar and the adsb.fi source
-- [Selbyl/ESP32-S30Touch-LCD-2.1_Plane-Radar](https://github.com/Selbyl/ESP32-S30Touch-LCD-2.1_Plane-Radar) — the port to Waveshare 480×480
-- [mylms/ESP-MeteoRadar](https://github.com/mylms/ESP-MeteoRadar) — the CHMI precipitation radar
+- [ok1cdj/MeteoPlaneRadar](https://github.com/ok1cdj/MeteoPlaneRadar) – fork by Ondra OK1CDJ; the idea of RainViewer, the forecast screen, optional screens and their cycling came from it
+- [CooLajz/waveshare-hodiny](https://github.com/CooLajz/waveshare-hodiny) – Home Assistant dashboard on the same board; inspiration for the clock, seconds ring, night mode and web configuration
+- [MatixYo/ESP32-Plane-Radar](https://github.com/MatixYo/ESP32-Plane-Radar) – the original aircraft radar and the adsb.fi source
+- [Selbyl/ESP32-S30Touch-LCD-2.1_Plane-Radar](https://github.com/Selbyl/ESP32-S30Touch-LCD-2.1_Plane-Radar) – port to the Waveshare 480×480
+- [mylms/ESP-MeteoRadar](https://github.com/mylms/ESP-MeteoRadar) – CHMI precipitation radar
+
+## License
+
+**MIT**, see [LICENSE.txt](LICENSE.txt). It covers the source code and the
+binaries built from it. The project has no copyleft dependency.
+
+The clock typefaces (**Inter**, **Poppins**) are under the SIL Open Font
+License 1.1, which allows embedding them in firmware. The mapping of aircraft
+types to icons follows the scheme of
+[adsb-radar.com](https://adsb-radar.com/help/icons.html).
+
+**MIT does not cover the data.** **GeoNames**, **CHMI**, **RainViewer** and
+**Open-Meteo** require **attribution**; Open-Meteo and adsb.fi have free APIs
+for non-commercial use only. Details are in `LICENSE.txt`; **read all of it
+before using the project commercially.**
+
+Beyond the license, I would be glad if you kept the **chiptron.cz** line on
+the Settings screen.
 
 Change history: [CHANGELOG.md](CHANGELOG.md). Version: `MeteoPlaneRadar/Version.h`.
