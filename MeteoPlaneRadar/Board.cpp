@@ -7,6 +7,7 @@
 //  Web:     https://chiptron.cz
 // =============================================================================
 #include "Board.h"
+#include "SerialOut.h"
 #include "Config.h"
 #include "TCA9554.h"
 #include "Touch_CST820.h"
@@ -51,11 +52,11 @@ struct QuietI2C {
 BoardModel Board_Detect() {
 #if BOARD_FORCE == 21
   s_model = BOARD_LCD_2_1;  s_detected = true;
-  Serial.println("Deska: 2.1 (vynuceno BOARD_FORCE)");
+  SerialOut.println("Deska: 2.1 (vynuceno BOARD_FORCE)");
   return s_model;
 #elif BOARD_FORCE == 28
   s_model = BOARD_LCD_2_8C; s_detected = true;
-  Serial.println("Deska: 2.8C (vynuceno BOARD_FORCE)");
+  SerialOut.println("Deska: 2.8C (vynuceno BOARD_FORCE)");
   return s_model;
 #else
 
@@ -78,7 +79,7 @@ BoardModel Board_Detect() {
     if (CST820_Probe()) {
       s_model = BOARD_LCD_2_1;
       s_detected = true;
-      Serial.println("Deska: ESP32-S3-Touch-LCD-2.1 (ST7701 + CST820)");
+      SerialOut.println("Deska: ESP32-S3-Touch-LCD-2.1 (ST7701 + CST820)");
       return s_model;
     }
     delay(50);
@@ -96,7 +97,7 @@ BoardModel Board_Detect() {
   if (GT911_Reset() && GT911_Probe()) {
     s_model = BOARD_LCD_2_8C;
     s_detected = true;
-    Serial.printf("Deska: ESP32-S3-Touch-LCD-2.8C (ST7701 + GT911 na 0x%02X)\n",
+    SerialOut.printf("Deska: ESP32-S3-Touch-LCD-2.8C (ST7701 + GT911 na 0x%02X)\n",
                   GT911_Address());
     return s_model;
   }
@@ -107,7 +108,7 @@ BoardModel Board_Detect() {
   // panel init looks like a hardware fault rather than a failed probe.
   s_model = BOARD_FALLBACK;
   s_detected = false;
-  Serial.printf("VAROVANI: dotykovy radic neodpovedel (ani CST820 na 0x%02X, ani "
+  SerialOut.printf("VAROVANI: dotykovy radic neodpovedel (ani CST820 na 0x%02X, ani "
                 "GT911 na 0x%02X/0x%02X).\n"
                 "          Pokracuji jako deska %s - pokud je to spatne, nastavte "
                 "BOARD_FORCE v Config.h.\n",

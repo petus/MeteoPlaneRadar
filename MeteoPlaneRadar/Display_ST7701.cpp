@@ -10,7 +10,9 @@
 //           Same pins, same resolution, different panel: the register
 //           sequence and the vertical timing are picked from Board_Model().
 // =============================================================================
+#include <esp_idf_version.h>
 #include "Display_ST7701.h"
+#include "SerialOut.h"
 #include "TCA9554.h"
 #include "Board.h"
 #include "Config.h"
@@ -37,7 +39,7 @@ static bool IRAM_ATTR lcd_on_vsync(esp_lcd_panel_handle_t panel,
                                    const esp_lcd_rgb_panel_event_data_t* edata,
                                    void* user_ctx) {
   (void)panel; (void)edata; (void)user_ctx;
-  s_vsyncCount++;
+  s_vsyncCount = s_vsyncCount + 1;   // (++ on a volatile is deprecated in C++20)
   BaseType_t hp = pdFALSE;
   if (s_vsyncSem) xSemaphoreGiveFromISR(s_vsyncSem, &hp);
   return hp == pdTRUE;
@@ -249,7 +251,7 @@ bool ST7701_Init() {
   buscfg.max_transfer_sz = 64;
   esp_err_t err = spi_bus_initialize(SPI2_HOST, &buscfg, SPI_DMA_CH_AUTO);
   if (err != ESP_OK) {
-    Serial.printf("FATAL: spi_bus_initialize selhalo (0x%x)\n", err);
+    SerialOut.printf("FATAL: spi_bus_initialize selhalo (0x%x)\n", err);
     return false;
   }
 
@@ -262,7 +264,7 @@ bool ST7701_Init() {
   devcfg.queue_size = 1;
   err = spi_bus_add_device(SPI2_HOST, &devcfg, &s_spi);
   if (err != ESP_OK) {
-    Serial.printf("FATAL: spi_bus_add_device selhalo (0x%x)\n", err);
+    SerialOut.printf("FATAL: spi_bus_add_device selhalo (0x%x)\n", err);
     return false;
   }
 
@@ -296,23 +298,36 @@ bool ST7701_Init() {
   rgb.timings.vsync_front_porch = RGB_VFP;
   rgb.timings.flags.pclk_active_neg = false;
   rgb.data_width = 16;
+  // The pixel format and the PSRAM burst are named differently in each
+  // ESP-IDF: 5.1 (core 3.0) bits_per_pixel + psram_trans_align, 5.3+ (core
+  // 3.1 - 3.3) bits_per_pixel + dma_burst_size, 6.x (core 4) in_color_format
+  // + dma_burst_size. Same panel setup in all of them.
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+  rgb.in_color_format = LCD_COLOR_FMT_RGB565;
+  rgb.dma_burst_size = 64;
+#elif ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 3, 0)
   rgb.bits_per_pixel = 16;
+  rgb.dma_burst_size = 64;
+#else
+  rgb.bits_per_pixel = 16;
+  rgb.psram_trans_align = 64;
+#endif
   rgb.num_fbs = 2;                               // double buffering (no tearing)
   rgb.bounce_buffer_size_px = 10 * LCD_WIDTH;    // steady DMA feed (no flicker)
-  rgb.psram_trans_align = 64;
-  rgb.hsync_gpio_num = RGB_HSYNC;
-  rgb.vsync_gpio_num = RGB_VSYNC;
-  rgb.de_gpio_num    = RGB_DE;
-  rgb.pclk_gpio_num  = RGB_PCLK;
-  rgb.disp_gpio_num  = -1;
-  rgb.data_gpio_nums[0]  = RGB_D0;   rgb.data_gpio_nums[1]  = RGB_D1;
-  rgb.data_gpio_nums[2]  = RGB_D2;   rgb.data_gpio_nums[3]  = RGB_D3;
-  rgb.data_gpio_nums[4]  = RGB_D4;   rgb.data_gpio_nums[5]  = RGB_D5;
-  rgb.data_gpio_nums[6]  = RGB_D6;   rgb.data_gpio_nums[7]  = RGB_D7;
-  rgb.data_gpio_nums[8]  = RGB_D8;   rgb.data_gpio_nums[9]  = RGB_D9;
-  rgb.data_gpio_nums[10] = RGB_D10;  rgb.data_gpio_nums[11] = RGB_D11;
-  rgb.data_gpio_nums[12] = RGB_D12;  rgb.data_gpio_nums[13] = RGB_D13;
-  rgb.data_gpio_nums[14] = RGB_D14;  rgb.data_gpio_nums[15] = RGB_D15;
+  // ESP-IDF 6 (core 4) types these as gpio_num_t; the cast is harmless before.
+  rgb.hsync_gpio_num = (gpio_num_t)(RGB_HSYNC);
+  rgb.vsync_gpio_num = (gpio_num_t)(RGB_VSYNC);
+  rgb.de_gpio_num    = (gpio_num_t)(RGB_DE);
+  rgb.pclk_gpio_num  = (gpio_num_t)(RGB_PCLK);
+  rgb.disp_gpio_num  = (gpio_num_t)(-1);
+  rgb.data_gpio_nums[0]  = (gpio_num_t)(RGB_D0);   rgb.data_gpio_nums[1]  = (gpio_num_t)(RGB_D1);
+  rgb.data_gpio_nums[2]  = (gpio_num_t)(RGB_D2);   rgb.data_gpio_nums[3]  = (gpio_num_t)(RGB_D3);
+  rgb.data_gpio_nums[4]  = (gpio_num_t)(RGB_D4);   rgb.data_gpio_nums[5]  = (gpio_num_t)(RGB_D5);
+  rgb.data_gpio_nums[6]  = (gpio_num_t)(RGB_D6);   rgb.data_gpio_nums[7]  = (gpio_num_t)(RGB_D7);
+  rgb.data_gpio_nums[8]  = (gpio_num_t)(RGB_D8);   rgb.data_gpio_nums[9]  = (gpio_num_t)(RGB_D9);
+  rgb.data_gpio_nums[10] = (gpio_num_t)(RGB_D10);  rgb.data_gpio_nums[11] = (gpio_num_t)(RGB_D11);
+  rgb.data_gpio_nums[12] = (gpio_num_t)(RGB_D12);  rgb.data_gpio_nums[13] = (gpio_num_t)(RGB_D13);
+  rgb.data_gpio_nums[14] = (gpio_num_t)(RGB_D14);  rgb.data_gpio_nums[15] = (gpio_num_t)(RGB_D15);
   rgb.flags.fb_in_psram = true;
   // NOTE: double_fb is just an alias for num_fbs=2, which is set above.
   // NOTE: with bounce buffers the driver switches framebuffers via bb_fb_index
@@ -322,10 +337,14 @@ bool ST7701_Init() {
   // two 460 kB framebuffers simply do not fit anywhere else. Without this check
   // panel_handle stays NULL and the first draw_bitmap takes the board down with
   // an unhelpful backtrace, so say it out loud instead.
+  // The panel's interrupt (it refills the bounce buffers) is installed on the
+  // core that creates the panel. This runs from setup(), i.e. Arduino's loop
+  // task on core 1, while WiFi and its interrupts live on core 0 - so the
+  // display refill never has to wait for WiFi. Keep the panel created here.
   err = esp_lcd_new_rgb_panel(&rgb, &panel_handle);
   if (err != ESP_OK || !panel_handle) {
     panel_handle = nullptr;
-    Serial.printf("FATAL: esp_lcd_new_rgb_panel selhalo (0x%x) - je PSRAM v IDE "
+    SerialOut.printf("FATAL: esp_lcd_new_rgb_panel selhalo (0x%x) - je PSRAM v IDE "
                   "nastavena na OPI PSRAM?\n", err);
     return false;
   }
@@ -375,7 +394,7 @@ void LCD_Flush(const uint16_t* fb) {
   uint32_t now = millis();
   if (now - tPrev >= 1000) {
     tPrev = now;
-    Serial.printf("FLUSH: min=%lu us  posl=%lu us  max=%lu us  (%lu/s, snimek ~34200 us)\n",
+    SerialOut.printf("FLUSH: min=%lu us  posl=%lu us  max=%lu us  (%lu/s, snimek ~34200 us)\n",
                   (unsigned long)mn, (unsigned long)last, (unsigned long)mx,
                   (unsigned long)cnt);
     mn = 0xFFFFFFFF; mx = 0; cnt = 0;

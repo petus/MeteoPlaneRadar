@@ -5,6 +5,7 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "Fx.h"
+#include "SerialOut.h"
 #include "FxParse.h"
 #include "Net.h"
 #include "Settings.h"
@@ -77,7 +78,7 @@ static void settingsCheck() {
   s_needPrev = false;
   s_health.reset();                    // ask at the next opportunity
   s_gen++;
-  if (had) Serial.printf("KURZY: nastaveni zmeneno (%s), nacitam znovu\n", sig);
+  if (had) SerialOut.printf("KURZY: nastaveni zmeneno (%s), nacitam znovu\n", sig);
 }
 
 // -----------------------------------------------------------------------------
@@ -117,7 +118,7 @@ static bool fetchCnb() {
   s_ok = true;
   if (newDay && date) s_needPrev = true;
   s_gen++;
-  Serial.printf("KURZY: CNB %ld, %d z %d men\n", date, found, s_n);
+  SerialOut.printf("KURZY: CNB %ld, %d z %d men\n", date, found, s_n);
   Status_Set(ST_FX, "OK, CNB %02ld.%02ld.%04ld, %d men",
              date % 100, date / 100 % 100, date / 10000, found);
   return true;
@@ -147,7 +148,7 @@ static void fetchCnbPrev() {
     }
   }
   s_gen++;
-  Serial.printf("KURZY: CNB predchozi %ld\n", date);
+  SerialOut.printf("KURZY: CNB predchozi %ld\n", date);
 }
 
 // -----------------------------------------------------------------------------
@@ -220,7 +221,7 @@ static bool fetchEcb() {
   s_date = date;
   s_ok = true;
   s_gen++;
-  Serial.printf("KURZY: ECB %ld, %d z %d men\n", date, found, s_n);
+  SerialOut.printf("KURZY: ECB %ld, %d z %d men\n", date, found, s_n);
   Status_Set(ST_FX, "OK, ECB %02ld.%02ld.%04ld, %d men",
              date % 100, date / 100 % 100, date / 10000, found);
   return true;

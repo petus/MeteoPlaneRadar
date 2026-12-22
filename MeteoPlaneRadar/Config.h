@@ -21,6 +21,11 @@
 // ---------------------------------------------------------------------------
 #define I2C_SDA   15
 #define I2C_SCL   7
+// ESP32 core 4.x defines its own BOOT_PIN; ours is the same GPIO 0, so drop
+// theirs instead of redefining it (which warns in every file).
+#ifdef BOOT_PIN
+#undef BOOT_PIN
+#endif
 #define BOOT_PIN  0        // hold at power-up (~3 s) = factory reset
 
 // ---------------------------------------------------------------------------
@@ -243,6 +248,9 @@
 // than this free fails deep inside mbedTLS and surfaces as a bare "HTTP -1",
 // so skip the poll instead and try again later.
 #define NET_MIN_HEAP 60000
+// ...and the largest free piece of it: mbedTLS allocates each 16 kB record
+// buffer in one block (see Net_HeapOk).
+#define NET_MIN_BLOCK 20000
 
 // WiFiClientSecure defaults the mbedTLS handshake to 120 s, six times
 // WDT_TIMEOUT_S. setConnectTimeout() does NOT cover it - that only bounds the
@@ -282,9 +290,8 @@
 // ---------------------------------------------------------------------------
 //  Diagnostics
 //
-//  The serial log comes out at 115200 Bd over the connector marked "USB" -
-//  that is the ESP32-S3's native USB. Nothing shows up on the other USB-C
-//  connector on the board.
+//  The serial log comes out at 115200 Bd on both USB-C connectors: "USB" (the
+//  ESP32-S3's native USB) and "UART" (UART0, GPIO43/44, via the CH343P).
 // ---------------------------------------------------------------------------
 // 1 = log touch gestures and every aircraft-selection change (with the reason
 // why the detail closed) to the serial console at 115200 Bd.
@@ -392,7 +399,10 @@
 #define RADAR_SRC_CHMU        0
 #define RADAR_SRC_RAINVIEWER  1
 #define RADAR_SRC_CHMU_MASKED 2
-#define RADAR_SRC_MAX         2
+// Automatic: CHMU when the location lies inside its picture, RainViewer
+// everywhere else. Only ever stored - Settings_RadarSource() resolves it.
+#define RADAR_SRC_AUTO        3
+#define RADAR_SRC_MAX         3
 
 // RainViewer: free, no key, non-commercial. The JSON lists the available
 // frames, the tiles come from the tile cache in standard Web Mercator z/x/y.
@@ -721,11 +731,28 @@
 // ---------------------------------------------------------------------------
 #define PLANE_ALERT_KM_DEFAULT   5
 #define PLANE_ALERT_SEC_DEFAULT  15
+// Military aircraft (adsb.fi "dbFlags" bit 0): an alert of their own with a
+// radius of its own - they are rare, so the circle can be much wider.
+#define MIL_ALERT_KM_DEFAULT     50
+#define MIL_ALERT_KM_MAX         200
+
+// New firmware notice: the GitHub repository whose latest release is compared
+// with FW_VERSION (owner/name). Nothing is downloaded - it is only a notice.
+#define FW_REPO              "petus/MeteoPlaneRadar"
+#define FW_CHECK_FIRST_MS    120000UL            // 2 min after the start
+#define FW_CHECK_PERIOD_MS   (12UL * 3600000UL)  // then twice a day
+// A failed attempt (no release yet = 404, GitHub down) waits just as long:
+// a release is a once-in-weeks event, there is nothing to hurry for.
+#define FW_CHECK_RETRY_MS    FW_CHECK_PERIOD_MS
 // How often to ask adsb.fi while the aircraft screen is NOT showing. The area
 // asked for is small (the alert radius or the window distance), so the answer
 // is a few hundred bytes. An airliner at cruise covers 5 km in about twenty
 // seconds, so polling slower than this would miss most of them.
 #define PLANE_WATCH_PERIOD_MS    8000UL
+// The wide circle for military aircraft is asked for far less often: at 50 km
+// an aircraft is minutes away, and polling that circle every 8 s cost ~140 MB
+// a day. The nearby / window circle keeps PLANE_WATCH_PERIOD_MS.
+#define MIL_WATCH_PERIOD_MS      30000UL
 // One aircraft is announced once. It is remembered for this long, so a plane
 // circling overhead does not interrupt the cycling every eight seconds.
 #define PLANE_ALERT_FORGET_MS    900000UL   // 15 min
@@ -783,6 +810,8 @@
 // ---------------------------------------------------------------------------
 #define PRINT_TYPE_PRUSA    0
 #define PRINT_TYPE_KLIPPER  1
+#define PRINT_TYPE_OCTOPRINT 2   // OctoPrint REST API (/api/job, /api/printer), X-Api-Key
+#define PRINT_TYPE_LAST     PRINT_TYPE_OCTOPRINT
 #define PRINT_POLL_BUSY_MS      10000UL
 #define PRINT_POLL_IDLE_MS      30000UL
 #define PRINT_POLL_OFF_MS       60000UL
@@ -821,6 +850,8 @@
 #define ADSB_BACKOFF_MAX_MS   300000UL     // 5 min at most
 #define ADSB_RETRY_AFTER_MAX_S   900       // trust Retry-After up to 15 min
 #define ADSB_STALE_MS          60000UL     // grey after one minute
+// Least time between two adsb.fi requests (it allows ~1 per second per IP).
+#define ADSB_MIN_GAP_MS        1200UL
 #define ADSB_HIDE_MS          600000UL     // gone after ten
 
 // =============================================================================

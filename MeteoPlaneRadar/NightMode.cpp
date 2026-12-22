@@ -5,6 +5,7 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "NightMode.h"
+#include "SerialOut.h"
 #include "Settings.h"
 #include "Forecast.h"
 #include "Outside.h"
@@ -111,7 +112,7 @@ void NightMode_Tick() {
       s_lastState = night;
       Settings_SetNight(night);
       NightMode_Apply();
-      Serial.printf("Rezim: %s (jas %u%%)\n", night ? "nocni" : "denni",
+      SerialOut.printf("Rezim: %s (jas %u%%)\n", night ? "nocni" : "denni",
                     (unsigned)Settings_Backlight());
     }
   }
@@ -122,7 +123,7 @@ void NightMode_Tick() {
   if (dark != s_inDark) {
     s_inDark = dark;
     s_wakeUntil = 0;
-    Serial.printf("Displej: %s\n", dark ? "vypnuto na noc" : "zapnuto");
+    SerialOut.printf("Displej: %s\n", dark ? "vypnuto na noc" : "zapnuto");
   }
   if (s_wakeUntil && !woken()) s_wakeUntil = 0;
   if (s_off != wantOff()) NightMode_Apply();

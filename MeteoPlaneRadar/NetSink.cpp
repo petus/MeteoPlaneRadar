@@ -5,6 +5,7 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "NetSink.h"
+#include "SerialOut.h"
 #include "Config.h"      // NET_BODY_BUDGET_MS
 #include <HTTPClient.h>
 #include <string.h>      // memcpy / memmove
@@ -141,8 +142,13 @@ size_t NetBufSink::write(const uint8_t* data, size_t len) {
   return len;
 }
 
+// Net_ReadBody() hands the sink one byte less than the buffer has, so the byte
+// at _len is always ours - even when the body filled _cap exactly. Checking
+// _len < _cap here refused exactly that case: a body as long as its declared
+// Content-Length, written into a buffer reserved as Content-Length + 1 (the
+// first and largest text download after boot - the RainViewer index).
 bool NetBufSink::terminate() {
-  if (!_buf || _len >= _cap) return false;
+  if (!_buf || _len > _cap) return false;
   _buf[_len] = '\0';
   return true;
 }
@@ -159,23 +165,23 @@ long Net_ReadBody(HTTPClient& http, uint8_t* buf, size_t cap, const char* tag,
   Net_SetActivity(nullptr);
 
   if (sink.timedOut()) {
-    Serial.printf("%s: prenos prekrocil %lu ms, preruseno\n",
+    SerialOut.printf("%s: prenos prekrocil %lu ms, preruseno\n",
                   tag, (unsigned long)NET_BODY_BUDGET_MS);
     return -1;
   }
   if (sink.overflowed()) {
     // Deliberately fatal. A body that outgrew the buffer is a truncated body,
     // and half a JSON document or half a PNG is worse than no update at all.
-    Serial.printf("%s: odpoved presahla %u B, zahozeno\n", tag, (unsigned)cap);
+    SerialOut.printf("%s: odpoved presahla %u B, zahozeno\n", tag, (unsigned)cap);
     return -1;
   }
   if (ret < 0) {
-    Serial.printf("%s: writeToStream chyba %d (%s)\n", tag, ret,
+    SerialOut.printf("%s: writeToStream chyba %d (%s)\n", tag, ret,
                   HTTPClient::errorToString(ret).c_str());
     return -1;
   }
   if (!sink.terminate()) {
-    Serial.printf("%s: neni misto pro ukonceni retezce\n", tag);
+    SerialOut.printf("%s: neni misto pro ukonceni retezce\n", tag);
     return -1;
   }
   return (long)sink.length();
@@ -243,12 +249,12 @@ long Net_ScanBody(HTTPClient& http, NetScanFn cb, void* user, const char* tag,
   sink.finish();               // the last, partial window
 
   if (sink.timedOut()) {
-    Serial.printf("%s: prenos prekrocil %lu ms, preruseno\n",
+    SerialOut.printf("%s: prenos prekrocil %lu ms, preruseno\n",
                   tag, (unsigned long)NET_BODY_BUDGET_MS);
     return -1;
   }
   if (ret < 0) {
-    Serial.printf("%s: writeToStream chyba %d (%s)\n", tag, ret,
+    SerialOut.printf("%s: writeToStream chyba %d (%s)\n", tag, ret,
                   HTTPClient::errorToString(ret).c_str());
     return -1;
   }
@@ -256,9 +262,13 @@ long Net_ScanBody(HTTPClient& http, NetScanFn cb, void* user, const char* tag,
 }
 
 bool Net_HeapOk(const char* tag) {
-  size_t freeInt = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  if (freeInt >= NET_MIN_HEAP) return true;
-  Serial.printf("%s: malo volne pameti (%u B < %u B), stahovani preskoceno\n",
-                tag, (unsigned)freeInt, (unsigned)NET_MIN_HEAP);
+  const size_t freeInt = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  // Enough in total is not enough: mbedTLS asks for its 16 kB record buffers
+  // in ONE piece, so a fragmented heap (plenty free, no big block) failed the
+  // handshake with nothing in the log to say why.
+  const size_t big = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (freeInt >= NET_MIN_HEAP && big >= NET_MIN_BLOCK) return true;
+  SerialOut.printf("%s: malo volne pameti (%u B, nejvetsi blok %u B; treba %u / %u B), stahovani preskoceno\n",
+                tag, (unsigned)freeInt, (unsigned)big, (unsigned)NET_MIN_HEAP, (unsigned)NET_MIN_BLOCK);
   return false;
 }

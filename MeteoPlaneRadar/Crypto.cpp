@@ -11,6 +11,7 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "Crypto.h"
+#include "SerialOut.h"
 #include "Net.h"
 #include "Settings.h"
 #include "Status.h"
@@ -65,7 +66,7 @@ static void settingsCheck() {
   s_updated = 0;
   s_health.reset();
   s_gen++;
-  if (had) Serial.printf("KRYPTO: nastaveni zmeneno (%s), nacitam znovu\n", sig);
+  if (had) SerialOut.printf("KRYPTO: nastaveni zmeneno (%s), nacitam znovu\n", sig);
 }
 
 static bool fetch() {
@@ -126,7 +127,7 @@ static bool fetch() {
   }
   s_updated = newest;
   s_ok = true;
-  Serial.printf("KRYPTO: %d z %d minci v %s\n", found, s_n, s_vs);
+  SerialOut.printf("KRYPTO: %d z %d minci v %s\n", found, s_n, s_vs);
   Status_Set(ST_CRYPTO, "OK, %d z %d minci v %s", found, s_n, s_vs);
   return true;
 }

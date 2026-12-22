@@ -45,6 +45,7 @@ struct Aircraft {
   uint8_t icon = 0;           // PlaneIconKind, worked out once per fetch
   bool  onGround = false;
   bool  hasTrack = false;     // false = track unknown (drawn differently)
+  bool  military = false;     // adsb.fi dbFlags bit 0 (from its aircraft database)
 };
 
 void   ADSB_SetPollFn(void (*fn)());
@@ -73,3 +74,21 @@ int    ADSB_FindByHex(const char* hex);
 //   7500 unlawful interference (hijack), 7600 radio failure, 7700 general
 // Returns the code, or nullptr when it is not one of them.
 const char* ADSB_EmergencyCode(const Aircraft& a);
+
+// What adsb.fi knows about one airframe beyond the position list: the full type
+// name ("Boeing C-17A Globemaster III") and, when known, the owner/operator.
+// One short request (api/v2/hex), sent only for a phone notification - never
+// per aircraft in the list. It keeps the same 1-request-a-second gap and the
+// same 429 back-off as the position fetches.
+// Returns 1 = answered (fields may still be empty), 0 = not now (memory, back-
+// off, rate limit - try again later), -1 = failed / nothing to ask.
+int ADSB_LookupInfo(const char* hex, char* desc, size_t dcap, char* op, size_t ocap);
+
+// Full type name for the aircraft detail panel. ADSB_InfoWant() asks for it
+// once per airframe (idempotent, small cache), ADSB_InfoTick() runs the
+// question from loop(), ADSB_InfoDesc() returns the name or nullptr while it is
+// unknown, and ADSB_InfoTakeChanged() is true once after an answer arrived.
+void        ADSB_InfoWant(const char* hex);
+const char* ADSB_InfoDesc(const char* hex);
+void        ADSB_InfoTick();
+bool        ADSB_InfoTakeChanged();

@@ -8,6 +8,7 @@
 //  Board:   Waveshare ESP32-S3-Touch-LCD-2.1 (round 480x480 display, ST7701)
 // =============================================================================
 #include "GeoIP.h"
+#include "SerialOut.h"
 #include "Settings.h"
 #include "Net.h"
 
@@ -29,19 +30,19 @@ bool GeoIP_DetectIfNeeded() {
   if (!Net_GetString(GEOIP_URL, payload, "GeoIP")) return false;
 
   JsonDocument doc;
-  if (deserializeJson(doc, payload)) { Serial.println("GeoIP: JSON error"); return false; }
-  if (String(doc["status"] | "") != "success") { Serial.println("GeoIP: failed"); return false; }
+  if (deserializeJson(doc, payload)) { SerialOut.println("GeoIP: JSON error"); return false; }
+  if (String(doc["status"] | "") != "success") { SerialOut.println("GeoIP: failed"); return false; }
 
   double lat = doc["lat"] | 0.0;
   double lon = doc["lon"] | 0.0;
   // Sanity check (Europe-ish) so a one-off glitch cannot throw the radar off.
   if (lat < 35.0 || lat > 72.0 || lon < -25.0 || lon > 45.0) {
-    Serial.println("GeoIP: outside the expected range, ignoring");
+    SerialOut.println("GeoIP: outside the expected range, ignoring");
     return false;
   }
 
   Settings_SetLocation(lat, lon);
-  Serial.printf("GeoIP: location from IP: %.4f, %.4f (%s)\n",
+  SerialOut.printf("GeoIP: location from IP: %.4f, %.4f (%s)\n",
                 lat, lon, (const char*)(doc["city"] | "?"));
   return true;
 }

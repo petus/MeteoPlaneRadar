@@ -5,6 +5,7 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "Energy.h"
+#include "SerialOut.h"
 #include "SrcHealth.h"
 #include "Net.h"
 #include "Settings.h"
@@ -195,7 +196,7 @@ static bool fetchPrice() {
                                              DeserializationOption::Filter(filter));
   body = String();
   if (err) {
-    Serial.printf("CENA: JSON %s\n", err.c_str());
+    SerialOut.printf("CENA: JSON %s\n", err.c_str());
     Status_Set(ST_PRICE, "chybny JSON");
     return false;
   }
@@ -214,7 +215,7 @@ static bool fetchPrice() {
     s_priceYday = lt.tm_yday;
   }
 
-  Serial.printf("Cena: dnes %d ctvrthodin, zitra %d\n", nT, nZ);
+  SerialOut.printf("Cena: dnes %d ctvrthodin, zitra %d\n", nT, nZ);
   if (s_todayOk) Status_Set(ST_PRICE, "OK, dnes %d / zitra %d ctvrthodin", nT, nZ);
   else           Status_Set(ST_PRICE, "prazdna odpoved");
   return s_todayOk;
@@ -240,7 +241,7 @@ static void rollOverIfNewDay() {
   s_tomorrowOk = false;
   s_priceYday = lt.tm_yday;
   s_pEverTried = false;              // and confirm it from the source at once
-  Serial.println("Cena: novy den, posouvam zitrek na dnesek");
+  SerialOut.println("Cena: novy den, posouvam zitrek na dnesek");
 }
 
 // -----------------------------------------------------------------------------
@@ -327,6 +328,7 @@ static const TypeMap MIXMAP[] = {
   { "geothermal",              MIX_OTHER   },
   { "otherrenewables",         MIX_OTHER   },
   { "others",                  MIX_OTHER   },
+  { "battery",                 MIX_OTHER   },   // battery storage giving power back
 };
 
 // Series that are NOT generation and must never reach the ring. The two shares
@@ -339,6 +341,7 @@ static const char* const MIXSKIP[] = {
   "residualload",
   "renewableshareofload",
   "hydropumpedstorageconsumption",
+  "batteryconsumption",        // batteries charging - negative, like pumping
 };
 
 // Lower case, letters and digits only. Long names are truncated rather than
@@ -396,7 +399,7 @@ static bool fetchMix() {
       a.tm_year + 1900, a.tm_mon + 1, a.tm_mday, a.tm_hour, a.tm_min,
       b.tm_year + 1900, b.tm_mon + 1, b.tm_mday, b.tm_hour, b.tm_min);
     if (Net_GetString(url, body, "MIX")) { got = true; break; }
-    Serial.printf("MIX: za poslednich %d h nic, zkousim delsi okno\n", w);
+    SerialOut.printf("MIX: za poslednich %d h nic, zkousim delsi okno\n", w);
   }
   if (!got) {
     Status_Set(ST_MIX, "zadna data (zdroj se zpozduje)");
@@ -414,7 +417,7 @@ static bool fetchMix() {
                                              DeserializationOption::Filter(filter));
   body = String();
   if (err) {
-    Serial.printf("MIX: JSON %s\n", err.c_str());
+    SerialOut.printf("MIX: JSON %s\n", err.c_str());
     Status_Set(ST_MIX, "chybny JSON");
     return false;
   }
@@ -422,6 +425,7 @@ static bool fetchMix() {
   float next[MIX_GROUPS] = {0};
   float renew = -1, load = NAN, expo = NAN;
   int   newest = -1;                 // index of the freshest sample we used
+  int   oldest = 1 << 30;            // index of the stalest last value we used
   int   used = 0;
 
   JsonArrayConst types = doc["production_types"];
@@ -434,6 +438,7 @@ static bool fetchMix() {
     float v; int at = -1;
     if (!lastValue(data, &v, &at)) continue;
     if (at > newest) newest = at;
+    if (at < oldest) oldest = at;
 
     char key[48];
     normaliseType(name, key, sizeof(key));
@@ -459,7 +464,7 @@ static bool fetchMix() {
       // this is the line that would have caught the brown-coal bug on the first
       // boot instead of on a photograph of the screen weeks later.
       group = MIX_OTHER;
-      Serial.printf("MIX: neznamy typ \"%s\" (%.0f MW) -> ostatni\n", name, v);
+      SerialOut.printf("MIX: neznamy typ \"%s\" (%.0f MW) -> ostatni\n", name, v);
     }
 
     if (v > 0) next[group] += v;        // a negative generation figure is noise
@@ -505,15 +510,29 @@ static bool fetchMix() {
       const float offBy = fabsf(total - expect) / expect;
       if (offBy > MIX_SANITY_TOL) {
         suspect = true;
-        Serial.printf("MIX: VAROVANI, vyroba %.0f MW proti spotreba+vyvoz %.0f MW "
+        SerialOut.printf("MIX: VAROVANI, vyroba %.0f MW proti spotreba+vyvoz %.0f MW "
                       "(rozdil %.0f %%) - chybi typ zdroje?\n",
                       total, expect, offBy * 100.0f);
       }
     }
   }
 
-  Serial.printf("Mix: %.0f MW celkem, OZE %.0f %%, spotreba %.0f MW\n",
-                total, renew, load);
+  // Which quarter hour the numbers belong to - the newest one any type has,
+  // and the oldest "last value" that went into the sum. Two different times
+  // mean some types lag behind and the total mixes quarter hours.
+  char tNew[8] = "?", tOld[8] = "?";
+  if (!secs.isNull() && newest >= 0 && newest < (int)secs.size()) {
+    const time_t a = (time_t)secs[newest].as<long long>();
+    struct tm lt; localtime_r(&a, &lt); strftime(tNew, sizeof(tNew), "%H:%M", &lt);
+  }
+  if (!secs.isNull() && oldest >= 0 && oldest < (int)secs.size()) {
+    const time_t a = (time_t)secs[oldest].as<long long>();
+    struct tm lt; localtime_r(&a, &lt); strftime(tOld, sizeof(tOld), "%H:%M", &lt);
+  }
+  char extra[32] = "";
+  if (strcmp(tNew, tOld)) snprintf(extra, sizeof(extra), " (nejstarsi typ %s)", tOld);
+  SerialOut.printf("Mix: %.0f MW celkem, OZE %.0f %%, spotreba %.0f MW, data z %s%s\n",
+                total, renew, load, tNew, extra);
   if (suspect) Status_Set(ST_MIX, "%.1f GW / OZE %.0f %% - soucet nesedi",
                           total / 1000.0f, renew);
   else         Status_Set(ST_MIX, "OK, %.1f GW / OZE %.0f %%",
@@ -540,7 +559,7 @@ static void mixCountryCheck() {
   s_mixAt = 0;
   s_mEverTried = false;                  // fetch at the next opportunity
   s_mHealth.reset();
-  Serial.printf("Mix: zeme zmenena na %s, nacitam znovu\n", cc);
+  SerialOut.printf("Mix: zeme zmenena na %s, nacitam znovu\n", cc);
 }
 
 void Energy_Tick() {

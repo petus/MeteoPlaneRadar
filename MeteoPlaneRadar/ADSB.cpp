@@ -8,6 +8,7 @@
 //  Board:   Waveshare ESP32-S3-Touch-LCD-2.1 (round 480x480 display, ST7701)
 // =============================================================================
 #include "ADSB.h"
+#include "SerialOut.h"
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
@@ -64,7 +65,7 @@ static void noteFailure(long retryAfterS) {
   }
   s_blockUntil = millis() + pause;
   s_blocked = true;
-  Serial.printf("ADSB: chyba %d, %u. v rade, pauza %lu s\n",
+  SerialOut.printf("ADSB: chyba %d, %u. v rade, pauza %lu s\n",
                 s_lastCode, (unsigned)s_failCount, pause / 1000UL);
   Status_Set(ST_ADSB, "chyba %d, pauza %lu s", s_lastCode, pause / 1000UL);
 }
@@ -95,6 +96,7 @@ int ADSB_FindByHex(const char* hex) {
 }
 
 static void poll() { if (s_poll) s_poll(); }
+static unsigned long s_lastReqMs = 0;      // millis() of the last request sent
 
 // Reads a number even when the JSON holds it as a string.
 static bool readFloat(JsonObjectConst o, const char* key, float* out) {
@@ -180,7 +182,7 @@ static long readBody(HTTPClient& http) {
 
   int declared = http.getSize();               // -1 when chunked / unknown
   if (declared > (int)ADSB_MAX_BODY) {
-    Serial.printf("ADSB: hlaseno %d B, strop je %u B\n",
+    SerialOut.printf("ADSB: hlaseno %d B, strop je %u B\n",
                   declared, (unsigned)ADSB_MAX_BODY);
     return -1;
   }
@@ -212,6 +214,7 @@ static void fillFields(JsonObject o) {
   o["r"]            = true;   // registration - free, in the same answer
   o["squawk"]       = true;
   o["category"]     = true;   // emitter category - icon fallback
+  o["dbFlags"]      = true;   // bit 0 = military (adsb.fi / readsb database)
 }
 
 static void buildFilter(JsonDocument& filter) {
@@ -236,7 +239,7 @@ static void buildFilter(JsonDocument& filter) {
 bool ADSB_Fetch(double lat, double lon, float radiusKm) {
   // No link -> keep whatever we last drew (do NOT blank the radar).
   if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("ADSB: no WiFi");
+    SerialOut.println("ADSB: no WiFi");
     Status_Set(ST_ADSB, "bez WiFi");
     return false;
   }
@@ -250,7 +253,7 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
   char url[128];
   snprintf(url, sizeof(url), "%s%.5f/lon/%.5f/dist/%.1f",
            ADSB_API_BASE, lat, lon, distNm);
-  Serial.printf("ADSB: %s\n", url);
+  SerialOut.printf("ADSB: %s\n", url);
 
   // Up to two attempts. A single transient hiccup (dropped TLS, truncated body)
   // no longer skips a whole poll cycle; two failures fall through and the
@@ -258,6 +261,13 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
   const int MAX_ATTEMPTS = 2;
   for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     poll();
+    // adsb.fi allows about one request a second per IP. The screen, the nearby
+    // watch and the military circle each have their own clock, so two of them
+    // could fire within the same second - and the second one got HTTP 429 and
+    // a 10 s pause. Every request goes through here, so this is where the gap
+    // is kept: wait out the rest of it (at most ADSB_MIN_GAP_MS, watchdog fed).
+    while (s_lastReqMs && millis() - s_lastReqMs < ADSB_MIN_GAP_MS) { poll(); delay(20); }
+    s_lastReqMs = millis();
     WiFiClientSecure client;
     client.setInsecure();
     client.setHandshakeTimeout(NET_TLS_HANDSHAKE_S);
@@ -267,7 +277,7 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     http.setTimeout(12000);         // ms - per-read timeout
     http.setReuse(false);           // clean close, do not pool the socket
     if (!http.begin(client, url)) {
-      Serial.println("ADSB: begin failed");
+      SerialOut.println("ADSB: begin failed");
       if (attempt < MAX_ATTEMPTS) { delay(200); continue; }
       noteFailure(0);
       return false;
@@ -290,7 +300,7 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     if (http.hasHeader("Date")) Outside_NoteHttpDate(http.header("Date").c_str());
     s_lastCode = code > 0 ? code : 0;
     if (code != HTTP_CODE_OK) {
-      Serial.printf("ADSB: HTTP %d (attempt %d)\n", code, attempt);
+      SerialOut.printf("ADSB: HTTP %d (attempt %d)\n", code, attempt);
       if (http.hasHeader("Retry-After")) retryAfter = http.header("Retry-After").toInt();
       http.end();
       // Too many requests, or the server itself in trouble: asking again 200 ms
@@ -307,13 +317,13 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     http.end();
 
     if (len < 0) {
-      Serial.println("ADSB: body read failed");
+      SerialOut.println("ADSB: body read failed");
       if (attempt < MAX_ATTEMPTS) { delay(200); continue; }
       noteFailure(0);
       return false;
     }
     if (len < 8) {   // empty / nonsense
-      Serial.printf("ADSB: short body %ld (attempt %d)\n", len, attempt);
+      SerialOut.printf("ADSB: short body %ld (attempt %d)\n", len, attempt);
       if (attempt < MAX_ATTEMPTS) { delay(200); continue; }
       noteFailure(0);
       return false;
@@ -325,7 +335,7 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     const char* head = s_body;
     while (*head == ' ' || *head == '\r' || *head == '\n' || *head == '\t') head++;
     if (*head != '{') {
-      Serial.printf("ADSB: odpoved nezacina JSON objektem, telo[0..120]: %.120s\n", s_body);
+      SerialOut.printf("ADSB: odpoved nezacina JSON objektem, telo[0..120]: %.120s\n", s_body);
       noteFailure(0);
       Status_Set(ST_ADSB, "neocekavana odpoved");
       return false;
@@ -338,7 +348,7 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     DeserializationError err =
         deserializeJson(doc, s_body, (size_t)len, DeserializationOption::Filter(filter));
     if (err) {
-      Serial.printf("ADSB: JSON %s (attempt %d) - keeping last %d\n",
+      SerialOut.printf("ADSB: JSON %s (attempt %d) - keeping last %d\n",
                     err.c_str(), attempt, s_count);
       if (attempt < MAX_ATTEMPTS) { delay(200); continue; }
       noteFailure(0);
@@ -358,8 +368,8 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
       // own status text; the prefix catches responses that were never the
       // shape we expected in the first place.
       const char* msg = doc["msg"] | "(zadne msg)";
-      Serial.printf("ADSB: chybi pole letadel - msg: %s\n", msg);
-      Serial.printf("ADSB: telo[0..200]: %.200s\n", s_body);
+      SerialOut.printf("ADSB: chybi pole letadel - msg: %s\n", msg);
+      SerialOut.printf("ADSB: telo[0..200]: %.200s\n", s_body);
       noteFailure(0);
       Status_Set(ST_ADSB, "neocekavana odpoved");
       return false;   // valid JSON but wrong shape; a retry would not help
@@ -427,6 +437,7 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
         strncpy(s_tmp[n].cat, cat, sizeof(s_tmp[n].cat) - 1);
         s_tmp[n].cat[sizeof(s_tmp[n].cat) - 1] = '\0';
       }
+      s_tmp[n].military = ((plane["dbFlags"] | 0) & 1) != 0;
       s_tmp[n].icon = PlaneIcon_Classify(s_tmp[n].type, s_tmp[n].cat);
       copyHex(&s_tmp[n], plane);
       copyCallsign(&s_tmp[n], plane);
@@ -437,10 +448,115 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     for (int i = 0; i < n; i++) s_list[i] = s_tmp[i];
     s_count = n;
     noteSuccess();
-    Serial.printf("ADSB: %d aircraft (%ld bytes)\n", n, len);
+    SerialOut.printf("ADSB: %d aircraft (%ld bytes)\n", n, len);
     Status_Set(ST_ADSB, "OK, %d", n);
     return true;
   }
   noteFailure(retryAfter);
   return false;
+}
+
+
+// --- Airframe details for a phone notification (see ADSB.h) -----------------
+int ADSB_LookupInfo(const char* hex, char* desc, size_t dcap, char* op, size_t ocap) {
+  if (desc && dcap) desc[0] = '\0';
+  if (op && ocap) op[0] = '\0';
+  if (!hex || !hex[0] || hex[0] == '~' || strlen(hex) > 6) return -1;
+  for (const char* p = hex; *p; p++) if (!isxdigit((unsigned char)*p)) return -1;
+  if (WiFi.status() != WL_CONNECTED) return 0;
+  if (ADSB_PauseLeftMs() > 0) return 0;
+  if (!Net_HeapOk("ADSB info")) return 0;
+  while (s_lastReqMs && millis() - s_lastReqMs < ADSB_MIN_GAP_MS) { poll(); delay(20); }
+  s_lastReqMs = millis();
+
+  char url[80];
+  snprintf(url, sizeof(url), "https://opendata.adsb.fi/api/v2/hex/%s", hex);
+  WiFiClientSecure client;
+  client.setInsecure();
+  client.setHandshakeTimeout(NET_TLS_HANDSHAKE_S);
+  HTTPClient http;
+  http.setConnectTimeout(8000);
+  http.setTimeout(12000);
+  http.setReuse(false);
+  if (!http.begin(client, url)) return -1;
+  http.setUserAgent(HTTP_USER_AGENT);
+  http.addHeader("Accept", "application/json");
+  const int code = http.GET();
+  if (code != HTTP_CODE_OK) {
+    http.end();
+    SerialOut.printf("ADSB info %s: HTTP %d\n", hex, code);
+    return code == 429 ? 0 : -1;
+  }
+  const long len = readBody(http);
+  http.end();
+  if (len <= 0) return -1;
+
+  JsonDocument filter;
+  for (const char* key : { "ac", "aircraft" }) {
+    JsonObject f = filter[key].add<JsonObject>();
+    f["desc"]  = true;
+    f["ownOp"] = true;
+  }
+  JsonDocument doc;
+  if (deserializeJson(doc, s_body, (size_t)len, DeserializationOption::Filter(filter))) return -1;
+  JsonArrayConst ac = doc["ac"].as<JsonArrayConst>();
+  if (ac.isNull()) ac = doc["aircraft"].as<JsonArrayConst>();
+  if (ac.isNull() || ac.size() == 0) { SerialOut.printf("ADSB info %s: nic\n", hex); return 1; }
+  if (desc && dcap) strlcpy(desc, ac[0]["desc"] | "", dcap);
+  if (op && ocap)   strlcpy(op, ac[0]["ownOp"] | "", ocap);
+  SerialOut.printf("ADSB info %s: %s / %s\n", hex, (desc && desc[0]) ? desc : "-", (op && op[0]) ? op : "-");
+  return 1;
+}
+
+// --- Full type name for the detail panel (see ADSB.h) -----------------------
+#define ADSB_INFO_N        6
+#define ADSB_INFO_GIVEUP_MS 60000UL   // no answer in a minute - leave it empty
+struct InfoEntry {
+  char          hex[8]   = "";
+  char          desc[48] = "";
+  uint8_t       state    = 0;     // 0 free, 1 waiting, 2 done
+  unsigned long stamp    = 0;
+};
+static InfoEntry s_info[ADSB_INFO_N];
+static int       s_infoNext    = 0;
+static bool      s_infoChanged = false;
+
+static InfoEntry* infoFind(const char* hex) {
+  for (int i = 0; i < ADSB_INFO_N; i++)
+    if (s_info[i].state && strcmp(s_info[i].hex, hex) == 0) return &s_info[i];
+  return nullptr;
+}
+
+void ADSB_InfoWant(const char* hex) {
+  if (!hex || !hex[0] || hex[0] == '~' || infoFind(hex)) return;
+  InfoEntry& e = s_info[s_infoNext];
+  s_infoNext = (s_infoNext + 1) % ADSB_INFO_N;
+  e = InfoEntry();
+  strlcpy(e.hex, hex, sizeof(e.hex));
+  e.state = 1;
+  e.stamp = millis();
+}
+
+const char* ADSB_InfoDesc(const char* hex) {
+  if (!hex || !hex[0]) return nullptr;
+  InfoEntry* e = infoFind(hex);
+  return (e && e->state == 2 && e->desc[0]) ? e->desc : nullptr;
+}
+
+void ADSB_InfoTick() {
+  for (int i = 0; i < ADSB_INFO_N; i++) {
+    InfoEntry& e = s_info[i];
+    if (e.state != 1) continue;
+    if (millis() - e.stamp > ADSB_INFO_GIVEUP_MS) { e.state = 2; continue; }
+    char op[4];
+    const int r = ADSB_LookupInfo(e.hex, e.desc, sizeof(e.desc), op, sizeof(op));
+    if (r != 0) { e.state = 2; s_infoChanged = true; }
+    return;                                   // one question per loop pass
+  }
+}
+
+bool ADSB_InfoTakeChanged() {
+  const bool c = s_infoChanged;
+  s_infoChanged = false;
+  return c;
 }

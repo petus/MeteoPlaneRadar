@@ -5,6 +5,7 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "Net.h"
+#include "SerialOut.h"
 #include "Config.h"
 #include "Outside.h"
 #include "NetSink.h"
@@ -48,7 +49,7 @@ static size_t s_txtCap = 0;
 static bool txtReserve(size_t need) {
   if (need <= s_txtCap) return true;
   char* nb = (char*)heap_caps_realloc(s_txt, need, MALLOC_CAP_SPIRAM);
-  if (!nb) { Serial.println("NET: telo se nevejde do PSRAM"); return false; }
+  if (!nb) { SerialOut.println("NET: telo se nevejde do PSRAM"); return false; }
   s_txt = nb; s_txtCap = need;
   return true;
 }
@@ -79,17 +80,17 @@ bool Net_GetString(const char* url, String& out, const char* tag) {
   http.setConnectTimeout(6000);
   http.setTimeout(10000);
   http.setReuse(false);
-  if (!http.begin(client, url)) { Serial.printf("%s: begin() selhalo\n", tag); return false; }
+  if (!http.begin(client, url)) { SerialOut.printf("%s: begin() selhalo\n", tag); return false; }
   http.collectHeaders(DATE_HDR, 1);
 
   int code = http.GET();
   s_lastCode = code;
   if (code != HTTP_CODE_OK) {
-    Serial.printf("%s: HTTP %d\n", tag, code);
+    SerialOut.printf("%s: HTTP %d\n", tag, code);
     // Say what was asked and what the server said about it. A bare "HTTP 404"
     // cannot tell a wrong parameter from a source that simply has no data yet.
     if (code > 0) {
-      Serial.printf("%s: URL %s\n", tag, url);
+      SerialOut.printf("%s: URL %s\n", tag, url);
       // 0.9.7: at most 240 characters and 2 seconds. http.getString() here was
       // the same read loop that could spin for ever on a server that sends the
       // headers of an error page and then goes quiet.
@@ -101,7 +102,7 @@ bool Net_GetString(const char* url, String& out, const char* tag) {
         if (c < 0) { if (!st->connected()) break; delay(5); continue; }
         if (c >= 32 && c < 127) err += (char)c;
       }
-      Serial.printf("%s: odpoved: %s\n", tag, err.c_str());
+      SerialOut.printf("%s: odpoved: %s\n", tag, err.c_str());
     }
     http.end();
     return false;
@@ -110,7 +111,7 @@ bool Net_GetString(const char* url, String& out, const char* tag) {
 
   int declared = http.getSize();               // -1 when chunked / unknown
   if (declared > (int)NET_MAX_TEXT) {
-    Serial.printf("%s: odpoved %d B, strop je %u B\n",
+    SerialOut.printf("%s: odpoved %d B, strop je %u B\n",
                   tag, declared, (unsigned)NET_MAX_TEXT);
     http.end();
     return false;
@@ -124,7 +125,7 @@ bool Net_GetString(const char* url, String& out, const char* tag) {
   http.end();
   poll();
 
-  if (len <= 0) { Serial.printf("%s: prazdna odpoved\n", tag); return false; }
+  if (len <= 0) { SerialOut.printf("%s: prazdna odpoved\n", tag); return false; }
   out = s_txt;
   return true;
 }
@@ -153,12 +154,12 @@ bool Net_GetBinary(const char* url, uint8_t* buf, size_t cap, size_t* outLen,
   http.collectHeaders(DATE_HDR, 1);
 
   int code = http.GET();
-  if (code != HTTP_CODE_OK) { Serial.printf("%s: HTTP %d\n", tag, code); http.end(); return false; }
+  if (code != HTTP_CODE_OK) { SerialOut.printf("%s: HTTP %d\n", tag, code); http.end(); return false; }
   if (http.hasHeader("Date")) Outside_NoteHttpDate(http.header("Date").c_str());
 
   int declared = http.getSize();
   if (declared > 0 && (size_t)declared > cap) {
-    Serial.printf("%s: odpoved %d B se nevejde do %u B\n", tag, declared, (unsigned)cap);
+    SerialOut.printf("%s: odpoved %d B se nevejde do %u B\n", tag, declared, (unsigned)cap);
     http.end();
     return false;
   }

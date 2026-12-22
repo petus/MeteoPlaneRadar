@@ -36,8 +36,8 @@
 //    - long press RIGHT half        = next screen
 //    - hold BOOT at startup (~3 s)  = factory reset
 //
-//  Serial log: 115200 Bd over the connector marked "USB" (the ESP32-S3 native
-//  USB). The other USB-C connector on the board will not show anything.
+//  Serial log: 115200 Bd on BOTH USB-C connectors - "USB" (the ESP32-S3 native
+//  USB) and "UART" (UART0 via the CH343P) - see SerialOut.h.
 //
 //  Libraries (Arduino IDE, ESP32 core 3.x):
 //    - GFX Library for Arduino (moononournation) - drawing
@@ -71,6 +71,8 @@
 #include <Wire.h>
 #include <time.h>
 #include "esp_heap_caps.h"
+#include "SerialOut.h"
+#include "Reboot.h"
 #include "esp_system.h"
 
 #include "TCA9554.h"
@@ -82,6 +84,10 @@
 #include "Version.h"
 #include "Config.h"
 #include "Lang.h"
+#include "FwCheck.h"
+#include "Notify.h"
+#include <esp_heap_caps.h>
+#include "Geo.h"
 #include "Layout.h"
 #include "Status.h"
 #include "UI.h"
@@ -107,6 +113,8 @@
 #include "Watchdog.h"
 #include "Outside.h"
 #include "Route.h"
+#include "PlaneInfo.h"
+#include "Buzzer.h"      // onboard buzzer (EXIO8)   // country / operator for phone notifications
 #include "StormWatch.h"
 #include "PlaneWatch.h"
 #include "PrintWatch.h"   // 0.9.0
@@ -206,7 +214,7 @@ static void touchPump() {
   const bool smallMove = (abs(dx) < 60 && abs(dy) < 60);
 
 #if TOUCH_DEBUG
-  Serial.printf("TOUCH: start=(%d,%d) konec=(%d,%d) dx=%d dy=%d %lums -> %s\n",
+  SerialOut.printf("TOUCH: start=(%d,%d) konec=(%d,%d) dx=%d dy=%d %lums -> %s\n",
                 s_startX, s_startY, s_lastX, s_lastY, dx, dy, (unsigned long)dur,
                 (abs(dx) >= 70 && abs(dy) <= 90 && dur <= 700) ? "swipe"
                   : (smallMove && dur >= 500) ? "dlouhy stisk"
@@ -250,7 +258,7 @@ static void checkBootReset() {
       gfx->flush();
       Settings_ClearAll();
       delay(800);
-      ESP.restart();
+      Reboot_Now(RB_FACTORY);
     }
     delay(20);
   }
@@ -447,7 +455,7 @@ static void switchScreen(int dir) {
   if (next == s_screen) return;
   s_screen = next;
   Settings_SetScreen((uint8_t)s_screen);
-  Serial.printf("Screen: %d\n", s_screen);
+  SerialOut.printf("Screen: %d\n", s_screen);
   enterActive();
 }
 
@@ -459,7 +467,7 @@ static void gotoScreen(int idx) {
   if (idx == s_screen) return;
   s_screen = idx;
   Settings_SetScreen((uint8_t)s_screen);
-  Serial.printf("Screen: %d (web)\n", s_screen);
+  SerialOut.printf("Screen: %d (web)\n", s_screen);
   enterActive();
 }
 
@@ -640,8 +648,155 @@ static void endAlert() {
   s_lastRotate = millis();
 }
 
+// --- Phone notifications (ntfy) for an aircraft alert ----------------------------
+// The alert only notes the aircraft. notifyPlaneTick() then finds out what it is
+// (adsb.fi: full type name, operator) and where it flies (adsb.lol / adsbdb) -
+// short requests from loop(), one after another like every other download - and
+// sends one notification with all of it. Whatever does not arrive within
+// NOTIFY_PLANE_WAIT_MS is left out rather than holding the notice back.
+#define NOTIFY_PLANE_WAIT_MS 30000UL
+struct NotifyPlane {
+  bool          pending   = false;
+  bool          mil       = false;
+  bool          win       = false;
+  bool          infoDone  = false;
+  bool          routeDone = false;
+  bool          hasRoute  = false;
+  char          hex[8]    = "";
+  float         km        = 0;
+  unsigned long since     = 0;
+  char          desc[48]  = "";
+  char          op[48]    = "";
+  RouteInfo     route;
+};
+static NotifyPlane s_np;
+
+static void notifyPlane(const char* hex, float km, bool win, bool mil) {
+  if (!Notify_Wants(mil ? NK_MIL : NK_PLANE)) return;
+  if (s_np.pending) return;      // one at a time; it takes seconds, alerts are minutes apart
+  s_np = NotifyPlane();
+  strncpy(s_np.hex, hex, sizeof(s_np.hex) - 1);
+  s_np.km = km;
+  s_np.win = win;
+  s_np.mil = mil;
+  s_np.since = millis();
+  s_np.pending = true;
+}
+
+static void sendPlaneNotice() {
+  const int lang = Lang_Get();
+  auto L3 = [lang](const char* cz, const char* en, const char* sk) {
+    return lang == LANG_EN ? en : lang == LANG_SK ? sk : cz;
+  };
+  const int i = ADSB_FindByHex(s_np.hex);
+  const Aircraft* a = (i >= 0) ? &ADSB_List()[i] : nullptr;
+
+  char cs[12] = "";
+  if (a && a->callsign[0]) {
+    const char* p = a->callsign; while (*p == ' ') p++;
+    strlcpy(cs, p, sizeof(cs));
+    for (int n = strlen(cs); n > 0 && cs[n - 1] == ' '; ) cs[--n] = '\0';
+  }
+  const char* id = cs[0] ? cs : (a && a->reg[0]) ? a->reg : s_np.hex;
+
+  char title[64];
+  snprintf(title, sizeof(title), "%s %s",
+           s_np.mil ? L3("Vojenské letadlo", "Military aircraft", "Vojenské lietadlo")
+         : s_np.win ? L3("Letadlo ve výhledu z okna", "Aircraft in the window view", "Lietadlo vo výhľade z okna")
+         :            L3("Letadlo poblíž", "Aircraft nearby", "Lietadlo nablízku"), id);
+
+  char m[320];
+  int l = 0;
+  auto add = [&](const char* fmt, auto... args) {
+    if (l < (int)sizeof(m) - 1) l += snprintf(m + l, sizeof(m) - l, fmt, args...);
+    if (l > (int)sizeof(m) - 1) l = sizeof(m) - 1;
+  };
+  // 1) What it is.
+  const char* type = a ? a->type : "";
+  if (s_np.desc[0])  add(type[0] ? "%s (%s)\n" : "%s\n", s_np.desc, type);
+  else if (type[0])  add("%s\n", type);
+  // 2) Whose it is.
+  const char* op = s_np.op[0] ? s_np.op : PlaneInfo_MilOperator(cs);
+  const char* country = PlaneInfo_Country(s_np.hex);
+  const char* reg = (a && a->reg[0] && strcmp(a->reg, id) != 0) ? a->reg : "";
+  bool first = true;
+  for (const char* part : { op, country, reg }) {
+    if (!part || !*part) continue;
+    add(first ? "%s" : " · %s", part);
+    first = false;
+  }
+  if (!first) add("\n");
+  // 3) Where it flies.
+  if (s_np.hasRoute && (s_np.route.from[0] || s_np.route.to[0]))
+    add("%s: %s → %s\n", L3("Trasa", "Route", "Trasa"),
+        s_np.route.from[0] ? s_np.route.from : "?", s_np.route.to[0] ? s_np.route.to : "?");
+  // 4) Where it is now.
+  add("%.1f km", s_np.km);
+  if (a) {
+    float d = 0, brg = 0;
+    Geo_DistBearing(Settings_Lat(), Settings_Lon(), a->lat, a->lon, &d, &brg);
+    add(" %s", Forecast_DirText((int)lroundf(brg)));
+    if (a->altFt > 0) {
+      if (Settings_MetricUnits()) add(" · %ld m", lroundf(a->altFt * 0.3048f));
+      else                        add(" · %ld ft", lroundf(a->altFt));
+    }
+    if (a->baroRate > 300)       add(" · %s", L3("stoupá", "climbing", "stúpa"));
+    else if (a->baroRate < -300) add(" · %s", L3("klesá", "descending", "klesá"));
+    if (a->gsKt > 0) {
+      if (Settings_MetricUnits()) add(" · %ld km/h", lroundf(a->gsKt * 1.852f));
+      else                        add(" · %ld kt", lroundf(a->gsKt));
+    }
+    if (const char* sq = ADSB_EmergencyCode(*a))
+      add("\n%s %s", L3("Nouzový kód", "Emergency squawk", "Núdzový kód"), sq);
+  }
+
+  char click[64] = "";
+  if (s_np.hex[0] != '~') snprintf(click, sizeof(click), "https://globe.adsb.fi/?icao=%s", s_np.hex);
+  Notify_Send(s_np.mil ? NK_MIL : NK_PLANE, title, m, s_np.mil ? 4 : 3,
+              s_np.mil ? "military_helmet" : "airplane", click[0] ? click : nullptr);
+}
+
+// One step per call, so loop() keeps turning between the two requests.
+static void notifyPlaneTick() {
+  if (!s_np.pending) return;
+  const bool late = millis() - s_np.since >= NOTIFY_PLANE_WAIT_MS;
+  if (!late && !s_np.infoDone) {
+    const int r = ADSB_LookupInfo(s_np.hex, s_np.desc, sizeof(s_np.desc), s_np.op, sizeof(s_np.op));
+    if (r != 0) s_np.infoDone = true;
+    return;
+  }
+  if (!late && !s_np.routeDone) {
+    const int i = ADSB_FindByHex(s_np.hex);
+    const Aircraft* a = (i >= 0) ? &ADSB_List()[i] : nullptr;
+    if (!a || !a->callsign[0]) { s_np.routeDone = true; return; }
+    const RouteState st = Route_Lookup(a->callsign, a->lat, a->lon, &s_np.route);
+    if (st != ROUTE_WAIT) { s_np.routeDone = true; s_np.hasRoute = (st == ROUTE_OK); }
+    return;
+  }
+  sendPlaneNotice();
+  s_np.pending = false;
+}
+
+// --- Phone notifications (ntfy) for a print event ------------------------------
+static void notifyPrint(PrintEvent e, const char* why) {
+  if (!Notify_Wants(NK_PRINT)) return;
+  const int lang = Lang_Get();
+  auto L3 = [lang](const char* cz, const char* en, const char* sk) {
+    return lang == LANG_EN ? en : lang == LANG_SK ? sk : cz;
+  };
+  PrintInfo pi; PrintWatch_Get(&pi);
+  const char* t = e == PE_FINISHED ? L3("Tisk je hotový", "Print finished", "Tlač je hotová")
+                : e == PE_FAILED   ? L3("Chyba tisku", "Print failed", "Chyba tlače")
+                :                    L3("Tisk se pozastavil", "Print paused", "Tlač sa pozastavila");
+  char m[200];
+  snprintf(m, sizeof(m), "%s%s%s", pi.file[0] ? pi.file : "", (pi.file[0] && why && *why) ? " – " : "", why ? why : "");
+  if (!m[0]) snprintf(m, sizeof(m), "%s", t);
+  Notify_Send(NK_PRINT, t, m, e == PE_FINISHED ? 3 : e == PE_FAILED ? 5 : 4,
+              e == PE_FINISHED ? "white_check_mark" : e == PE_FAILED ? "x" : "pause_button");
+}
+
 static void planeAlertTick() {
-  if (!Settings_PlaneAlert()) {
+  if (!Settings_PlaneAlert() && !Settings_MilAlert()) {
     if (s_alertOn) endAlert();
     return;
   }
@@ -662,16 +817,18 @@ static void planeAlertTick() {
 
   char hex[8];
   float km = 0;
-  bool win = false;
-  if (!PlaneWatch_Take(hex, sizeof(hex), &km, &win)) return;
+  bool win = false, mil = false;
+  if (!PlaneWatch_Take(hex, sizeof(hex), &km, &win, &mil)) return;
 
-  Serial.printf("Letadlo %s: %s, %.1f km\n", hex, win ? "v okne" : "nablizku", km);
+  SerialOut.printf("Letadlo %s: %s, %.1f km\n", hex, mil ? "vojenske" : win ? "v okne" : "nablizku", km);
+  notifyPlane(hex, km, win, mil);
+  Buzzer_Alert(mil ? BZ_MIL : BZ_PLANE);
   s_alertReturn = s_screen;
   s_alertOn = true;
   s_alertUntil = now + (unsigned long)Settings_PlaneAlertSec() * 1000UL;
   s_screen = SCREEN_PLANES_I;
   ScreenPlanes_Enter();
-  ScreenPlanes_AlertBegin(hex, km, win);
+  ScreenPlanes_AlertBegin(hex, km, win, mil);
   dotsShow(false);                       // the alert's screen, not a choice
   drawActive();
 }
@@ -717,6 +874,9 @@ static void printAlertTick() {
   static unsigned long pendAt = 0;
   char msg[64];
   const PrintEvent got = PrintWatch_TakeEvent(msg, sizeof(msg));
+  if (got != PE_NONE) notifyPrint(got, msg);     // the phone, whatever the display does
+  if (got == PE_FINISHED) Buzzer_Alert(BZ_PRINT_OK);
+  else if (got == PE_FAILED || got == PE_PAUSED) Buzzer_Alert(BZ_PRINT_FAIL);
   if (got != PE_NONE) {
     if ((got == PE_FINISHED && Settings_PrintAlertFinish()) ||
         (got == PE_FAILED && Settings_PrintAlertError()) ||
@@ -731,7 +891,7 @@ static void printAlertTick() {
   const PrintEvent e = pend;
   strncpy(msg, pendMsg, sizeof(msg) - 1); msg[sizeof(msg) - 1] = '\0';
   pend = PE_NONE;
-  Serial.printf("Tisk: udalost %d (%s)\n", (int)e, msg);
+  SerialOut.printf("Tisk: udalost %d (%s)\n", (int)e, msg);
 
   // It outranks the aircraft alert: a failed print matters more than a plane.
   if (s_alertOn) { ScreenPlanes_AlertEnd(); s_alertOn = false; }
@@ -756,6 +916,8 @@ static void printAlertTick() {
 }
 
 static const char* resetReasonText() {
+  // A restart we asked for ourselves (settings, update...) - see Reboot.h.
+  if (const char* own = Reboot_LastText()) return own;
   switch (esp_reset_reason()) {
     case ESP_RST_POWERON:   return "zapnuti napajeni";
     case ESP_RST_EXT:       return "externi reset (tlacitko)";
@@ -772,11 +934,12 @@ static const char* resetReasonText() {
 }
 
 void setup() {
-  Serial.begin(115200);
+  SerialOut.begin(115200);
   delay(300);
-  Serial.printf("\n=== MeteoPlaneRadar v%s ===\n", FW_VERSION);
-  Serial.printf("Duvod restartu: %s\n", resetReasonText());
-  Serial.printf("Volna pamet: %u B\n", (unsigned)ESP.getFreeHeap());
+  SerialOut.printf("\n=== MeteoPlaneRadar v%s ===\n", FW_VERSION);
+  SerialOut.printf("Duvod restartu: %s\n", resetReasonText());
+  SerialOut.printf("Volna pamet: %u B, nejvetsi blok %u B\n", (unsigned)ESP.getFreeHeap(),
+                   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
 
   Settings_Begin();          // also sets the interface language
   CHMU_SetMasked(Settings_RadarSource() == RADAR_SRC_CHMU_MASKED);
@@ -786,7 +949,8 @@ void setup() {
   Wire.begin(I2C_SDA, I2C_SCL, 400000);
   delay(50);
   TCA9554_Init();
-  TCA9554_SetPin(EXIO_LCD_PWR, false);
+  TCA9554_SetPin(EXIO_BUZZER, false);   // quiet
+  Buzzer_Begin();
   delay(10);
 
   // Which of the two boards is this? Must happen here: it decides the ST7701
@@ -798,9 +962,9 @@ void setup() {
   // Backlight stays off for now. The panel powers up with random memory
   // content, so lighting it before the first frame shows a white flash.
   if (!ST7701_Init()) {
-    Serial.println("Displej se nepodarilo inicializovat, restartuji za 5 s");
+    SerialOut.println("Displej se nepodarilo inicializovat, restartuji za 5 s");
     delay(5000);
-    ESP.restart();
+    Reboot_Now(RB_DISPLAY);
   }
 
   Canvas16* canvas = new Canvas16(LCD_WIDTH, LCD_HEIGHT);
@@ -809,9 +973,9 @@ void setup() {
   uint16_t* fb1 = LCD_FrameBuffer(1);
   if (fb1) {
     canvas->useExternalBuffer(fb1, 1);
-    Serial.println("Displej: dvojity framebuffer, kresleni bez kopirovani");
+    SerialOut.println("Displej: dvojity framebuffer, kresleni bez kopirovani");
   } else if (!canvas->begin()) {
-    Serial.println("FATAL: canvas alloc failed (check OPI PSRAM)");
+    SerialOut.println("FATAL: canvas alloc failed (check OPI PSRAM)");
     while (true) delay(1000);
   }
   gfx = canvas;
@@ -823,7 +987,7 @@ void setup() {
   if (!Touch_Init()) {
     // Not fatal - the screens keep running, they just cannot be operated. Worth
     // knowing about, because from the outside it looks like a frozen board.
-    Serial.println("VAROVANI: dotyk se neinicializoval, ovladani nebude fungovat");
+    SerialOut.println("VAROVANI: dotyk se neinicializoval, ovladani nebude fungovat");
   }
 
   checkBootReset();
@@ -865,7 +1029,7 @@ void setup() {
   // screen is still chosen above, so it is ready the moment WiFi comes up.
   if (!WiFi_IsAP()) enterActive();
 
-  Serial.println("Setup done");
+  SerialOut.println("Setup done");
 }
 
 // --- Display watchdog -------------------------------------------------------
@@ -897,15 +1061,15 @@ static void displayWatchdog() {
   unsigned long stalled = ms - lastMove;
   if (!repaired && stalled >= DISPLAY_WD_DEAD_MS) {
     repaired = true;
-    Serial.printf("DISPLEJ: zadny snimek %lu ms, zkousim opravu\n", stalled);
+    SerialOut.printf("DISPLEJ: zadny snimek %lu ms, zkousim opravu\n", stalled);
     TCA9554_Verify();
-    TCA9554_SetPin(EXIO_LCD_PWR, false);
+    TCA9554_SetPin(EXIO_BUZZER, false);
     TCA9554_SetPin(EXIO_LCD_RST, true);
     NightMode_Apply();                 // 0.9.2: stays off if it is meant to be
   } else if (stalled >= DISPLAY_WD_REBOOT_MS) {
-    Serial.printf("DISPLEJ: panel neobnoven po %lu ms, restartuji\n", stalled);
-    Serial.flush();
-    ESP.restart();
+    SerialOut.printf("DISPLEJ: panel neobnoven po %lu ms, restartuji\n", stalled);
+    SerialOut.flush();
+    Reboot_Now(RB_DISPLAY);
   }
 #endif
 }
@@ -944,10 +1108,10 @@ void loop() {
     WiFi_Loop();                         // may accept credentials and leave AP mode
     WebConfig_Loop();
     if (WebConfig_WantsRestart()) {
-      Serial.println("Nastaveni zmeneno, restartuji");
-      Serial.flush();
+      SerialOut.println("Nastaveni zmeneno, restartuji");
+      SerialOut.flush();
       delay(400);
-      ESP.restart();
+      Reboot_Now(RB_SETTINGS);
     }
     // No Outside_Tick/Forecast_Tick here - there is no route to the internet and
     // every attempt would just burn the loop on timeouts.
@@ -1014,10 +1178,10 @@ void loop() {
   // which radar source, where we are). The web handler asks for it; doing it
   // here means the browser has already had its reply.
   if (WebConfig_WantsRestart()) {
-    Serial.println("Nastaveni zmeneno, restartuji");
-    Serial.flush();
+    SerialOut.println("Nastaveni zmeneno, restartuji");
+    SerialOut.flush();
     delay(400);
-    ESP.restart();
+    Reboot_Now(RB_SETTINGS);
   }
 
   // Redrawing is decoupled from reading the touch and capped at ~12 FPS.
@@ -1053,6 +1217,11 @@ void loop() {
   NightMode_SetAlert(s_alertOn || s_pAlertOn);   // 0.9.2: may light a dark display
   NightMode_Tick();   // day/night brightness, display off at night
   Route_Tick();       // pending "where is it flying from/to" lookup
+  ADSB_InfoTick();    // full type name for an open aircraft detail
+  FwCheck_Tick();     // is there a newer firmware on GitHub? (a notice only)
+  notifyPlaneTick();  // aircraft notification: look up type/route, then queue it
+  Notify_Tick();      // phone notifications (ntfy): send what is queued
+  Buzzer_Tick();      // buzzer: storm starting, emergency squawk
   Settings_Tick();    // debounced persist of UI state to NVS
   Watchdog_Feed();
   delay(5);

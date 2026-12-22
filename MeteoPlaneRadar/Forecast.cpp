@@ -5,6 +5,7 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "Forecast.h"
+#include "SerialOut.h"
 #include "SrcHealth.h"
 #include "TimeZone.h"
 #include "Net.h"
@@ -23,6 +24,7 @@ static bool   s_valid = false;
 
 static bool  s_curOk = false;
 static float s_curTemp = 0, s_curPrecip = 0, s_curWind = 0;
+static int   s_curWindDir = -1;
 static int   s_curCode = 0;
 
 static time_t s_sunrise = 0, s_sunset = 0;
@@ -54,6 +56,14 @@ bool  Forecast_CurrentValid() { return s_curOk; }
 float Forecast_CurrentTemp()  { return s_curTemp; }
 float Forecast_CurrentPrecip(){ return s_curPrecip; }
 float Forecast_CurrentWind()  { return s_curWind; }
+int   Forecast_CurrentWindDir() { return s_curWindDir; }
+const char* Forecast_DirText(int deg) {
+  if (deg < 0) return "";
+  static const char* const CZ[8] = { "S", "SV", "V", "JV", "J", "JZ", "Z", "SZ" };
+  static const char* const EN[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+  const int i = ((deg % 360) * 2 + 45) / 90 % 8;     // 45 degree sectors
+  return Lang_Get() == LANG_EN ? EN[i] : CZ[i];
+}
 int   Forecast_CurrentCode()  { return s_curCode; }
 
 bool Forecast_SunTimes(time_t* rise, time_t* set) {
@@ -67,18 +77,21 @@ bool Forecast_SunTimes(time_t* rise, time_t* set) {
 //  Forecast
 // -----------------------------------------------------------------------------
 static bool fetchForecast() {
-  char url[420];
+  // 640: with the wind direction the URL is ~470 characters, and a truncated
+  // one ends in "forecast_hours=" which Open-Meteo answers with HTTP 400.
+  char url[640];
   // forecast_hours starts at the CURRENT hour, so hourly[0] is always "now" and
   // no searching through a day-aligned array is needed.
   snprintf(url, sizeof(url),
     "%s?latitude=%.4f&longitude=%.4f"
-    "&current=temperature_2m,precipitation,weather_code,wind_speed_10m"
-    "&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m"
-    "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,"
+    "&current=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m"
+    "&hourly=temperature_2m,precipitation,snowfall,weather_code,wind_speed_10m,wind_direction_10m"
+    "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,"
     "wind_speed_10m_max,sunrise,sunset"
     "&timeformat=unixtime&timezone=auto&forecast_hours=%d&forecast_days=%d",
     FORECAST_URL, Settings_Lat(), Settings_Lon(),
     FORECAST_HOURS, FORECAST_DAYS);
+  if (strlen(url) >= sizeof(url) - 1) SerialOut.println("PREDPOVED: URL se nevesla do bufferu");
 
   String body;
   if (!Net_GetString(url, body, "PREDPOVED")) {
@@ -104,20 +117,22 @@ static bool fetchForecast() {
   filter["current"]["precipitation"]  = true;
   filter["current"]["weather_code"]   = true;
   filter["current"]["wind_speed_10m"] = true;
+  filter["current"]["wind_direction_10m"] = true;
   JsonObject fh = filter["hourly"].to<JsonObject>();
   fh["time"] = true; fh["temperature_2m"] = true; fh["precipitation"] = true;
-  fh["weather_code"] = true; fh["wind_speed_10m"] = true;
+  fh["weather_code"] = true; fh["wind_speed_10m"] = true; fh["snowfall"] = true;
+  fh["wind_direction_10m"] = true;
   JsonObject fd = filter["daily"].to<JsonObject>();
   fd["time"] = true; fd["weather_code"] = true;
   fd["temperature_2m_max"] = true; fd["temperature_2m_min"] = true;
-  fd["precipitation_sum"] = true; fd["wind_speed_10m_max"] = true;
+  fd["precipitation_sum"] = true; fd["wind_speed_10m_max"] = true; fd["snowfall_sum"] = true;
   fd["sunrise"] = true; fd["sunset"] = true;
 
   JsonDocument doc;
   DeserializationError err = deserializeJson(doc, body,
                                              DeserializationOption::Filter(filter));
   body = String();                 // free the payload before touching anything else
-  if (err) { Serial.printf("PREDPOVED: JSON %s\n", err.c_str()); return false; }
+  if (err) { SerialOut.printf("PREDPOVED: JSON %s\n", err.c_str()); return false; }
 
   // --- time zone ---
   // Applied BEFORE anything below is turned into a local date, so the sanity
@@ -134,6 +149,7 @@ static bool fetchForecast() {
     s_curPrecip = cur["precipitation"] | 0.0f;
     s_curCode   = cur["weather_code"] | 0;
     s_curWind   = cur["wind_speed_10m"] | 0.0f;
+    s_curWindDir = cur["wind_direction_10m"].isNull() ? -1 : (int)lroundf(cur["wind_direction_10m"].as<float>());
     s_curOk = true;
     // The status line under the screen dots shows this too - hand it over so it
     // does not have to make the same request again.
@@ -146,6 +162,8 @@ static bool fetchForecast() {
   JsonArrayConst hP = doc["hourly"]["precipitation"];
   JsonArrayConst hC = doc["hourly"]["weather_code"];
   JsonArrayConst hW = doc["hourly"]["wind_speed_10m"];
+  JsonArrayConst hS = doc["hourly"]["snowfall"];
+  JsonArrayConst hD = doc["hourly"]["wind_direction_10m"];
   s_hourN = 0;
   if (!ht.isNull()) {
     for (size_t i = 0; i < ht.size() && s_hourN < FORECAST_HOURS; i++) {
@@ -154,6 +172,8 @@ static bool fetchForecast() {
       s_hours[s_hourN].precip = hP.isNull() ? 0 : hP[i].as<float>();
       s_hours[s_hourN].code   = hC.isNull() ? 0 : hC[i].as<int>();
       s_hours[s_hourN].wind   = hW.isNull() ? 0 : hW[i].as<float>();
+      s_hours[s_hourN].snow   = hS.isNull() ? 0 : hS[i].as<float>();
+      s_hours[s_hourN].windDir = (hD.isNull() || hD[i].isNull()) ? -1 : (int)lroundf(hD[i].as<float>());
       s_hourN++;
     }
   }
@@ -170,6 +190,7 @@ static bool fetchForecast() {
   JsonArrayConst dMn = doc["daily"]["temperature_2m_min"];
   JsonArrayConst dP  = doc["daily"]["precipitation_sum"];
   JsonArrayConst dW  = doc["daily"]["wind_speed_10m_max"];
+  JsonArrayConst dS  = doc["daily"]["snowfall_sum"];
   JsonArrayConst dSr = doc["daily"]["sunrise"];
   JsonArrayConst dSs = doc["daily"]["sunset"];
   s_dayN = 0;
@@ -183,6 +204,7 @@ static bool fetchForecast() {
       s_days[s_dayN].tmin   = dMn.isNull() ? 0 : dMn[i].as<float>();
       s_days[s_dayN].precip = dP.isNull()  ? 0 : dP[i].as<float>();
       s_days[s_dayN].wind   = dW.isNull()  ? 0 : dW[i].as<float>();
+      s_days[s_dayN].snow   = dS.isNull()  ? 0 : dS[i].as<float>();
       s_days[s_dayN].sunrise = dSr.isNull() ? 0 : (time_t)dSr[i].as<long long>();
       s_days[s_dayN].sunset  = dSs.isNull() ? 0 : (time_t)dSs[i].as<long long>();
       s_dayN++;
@@ -209,14 +231,14 @@ static bool fetchForecast() {
     localtime_r(&now, &nowLt);
     localtime_r(&s_days[0].t, &dayLt);
     if (nowLt.tm_yday != dayLt.tm_yday) {
-      Serial.printf("PREDPOVED: VAROVANI, prvni den vychazi na %d.%d., dnes je %d.%d.\n",
+      SerialOut.printf("PREDPOVED: VAROVANI, prvni den vychazi na %d.%d., dnes je %d.%d.\n",
                     dayLt.tm_mday, dayLt.tm_mon + 1, nowLt.tm_mday, nowLt.tm_mon + 1);
       Status_Set(ST_FORECAST, "OK, %d h / %d d - dny nesedi", s_hourN, s_dayN);
       return s_valid;
     }
   }
 
-  Serial.printf("Predpoved: %d hodin, %d dnu, vychod/zapad %s\n",
+  SerialOut.printf("Predpoved: %d hodin, %d dnu, vychod/zapad %s\n",
                 s_hourN, s_dayN, (s_sunrise && s_sunset) ? "ok" : "chybi");
   Status_Set(ST_FORECAST, "OK, %d h / %d d", s_hourN, s_dayN);
   return s_valid;
@@ -245,7 +267,7 @@ static bool fetchAirQuality() {
   DeserializationError err = deserializeJson(doc, body,
                                              DeserializationOption::Filter(filter));
   body = String();
-  if (err) { Serial.printf("OVZDUSI: JSON %s\n", err.c_str()); return false; }
+  if (err) { SerialOut.printf("OVZDUSI: JSON %s\n", err.c_str()); return false; }
 
   JsonObjectConst cur = doc["current"];
   if (cur.isNull()) return false;
@@ -276,7 +298,7 @@ static bool fetchAirQuality() {
   }
 
   s_aqOk = (s_aqi >= 0) || (s_pm25 > 0) || (s_pm10 > 0);
-  Serial.printf("Ovzdusi: AQI %d, PM2.5 %.1f, pyl %.0f\n", s_aqi, s_pm25, s_pollen);
+  SerialOut.printf("Ovzdusi: AQI %d, PM2.5 %.1f, pyl %.0f\n", s_aqi, s_pm25, s_pollen);
   return s_aqOk;
 }
 

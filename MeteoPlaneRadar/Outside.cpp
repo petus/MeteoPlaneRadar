@@ -5,6 +5,7 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "Outside.h"
+#include "SerialOut.h"
 #include "TimeUtil.h"
 #include "Config.h"
 #include "Net.h"
@@ -47,7 +48,7 @@ void Outside_NoteHttpDate(const char* date) {
   if (!s_timeOk) {
     s_timeOk = true;
     struct tm lt; localtime_r(&utc, &lt);
-    Serial.printf("Cas nastaven z hlavicky Date: %02d:%02d\n", lt.tm_hour, lt.tm_min);
+    SerialOut.printf("Cas nastaven z hlavicky Date: %02d:%02d\n", lt.tm_hour, lt.tm_min);
   }
 }
 
@@ -90,13 +91,13 @@ static bool fetchTemp() {
   JsonDocument doc;
   DeserializationError err = deserializeJson(doc, body,
                                              DeserializationOption::Filter(filter));
-  if (err) { Serial.printf("TEPLOTA: JSON %s\n", err.c_str()); return false; }
+  if (err) { SerialOut.printf("TEPLOTA: JSON %s\n", err.c_str()); return false; }
 
   JsonVariant t = doc["current"]["temperature_2m"];
-  if (t.isNull()) { Serial.println("TEPLOTA: v odpovedi neni temperature_2m"); return false; }
+  if (t.isNull()) { SerialOut.println("TEPLOTA: v odpovedi neni temperature_2m"); return false; }
   s_tempC = t.as<float>();
   s_tempOk = true;
-  Serial.printf("Teplota: %.1f C\n", s_tempC);
+  SerialOut.printf("Teplota: %.1f C\n", s_tempC);
   return true;
 }
 
@@ -138,7 +139,7 @@ void Outside_Tick() {
   s_everTried = true;
   s_lastTry = now;
   if (!fetchTemp() && !s_tempOk)
-    Serial.println("TEPLOTA: zatim se nepodarilo, zkusim za minutu");
+    SerialOut.println("TEPLOTA: zatim se nepodarilo, zkusim za minutu");
 }
 
 // --- Readout ----------------------------------------------------------------

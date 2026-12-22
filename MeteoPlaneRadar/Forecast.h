@@ -27,7 +27,9 @@ struct FcHour {
   time_t t     = 0;
   float  temp  = 0;    // degC
   float  precip = 0;   // mm
+  float  snow  = 0;    // cm of fresh snow
   float  wind  = 0;    // km/h
+  int    windDir = -1; // degrees the wind comes FROM, -1 = unknown
   int    code  = 0;    // WMO weather code
 };
 
@@ -36,6 +38,7 @@ struct FcDay {
   float  tmax   = 0;
   float  tmin   = 0;
   float  precip = 0;
+  float  snow   = 0;   // cm of fresh snow
   float  wind   = 0;
   int    code   = 0;
   time_t sunrise = 0;
@@ -68,6 +71,9 @@ bool  Forecast_CurrentValid();
 float Forecast_CurrentTemp();
 float Forecast_CurrentPrecip();
 float Forecast_CurrentWind();     // km/h
+int   Forecast_CurrentWindDir();  // degrees the wind comes from, -1 = unknown
+// "SZ" / "NW": the compass point of a wind direction in the active language.
+const char* Forecast_DirText(int deg);
 int   Forecast_CurrentCode();
 
 // Today's sun times as UTC epochs. False when nothing has been fetched yet, in
