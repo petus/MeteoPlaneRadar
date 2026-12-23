@@ -59,8 +59,7 @@ void       Route_Clear();
 void       Route_Tick();
 
 // Yield + reset watchdogu, vola se pri kazdem bloku stahovane odpovedi.
-// Bez toho projde cteni trasy dvema blokujicimi ctenimi po 8 s, tedy pres
-// WDT_TIMEOUT_S, a zarizeni se restartuje uprostred stahovani.
+// Bez toho by se cekani na dva zdroje trasy scitalo a presahlo WDT_TIMEOUT_S.
 void       Route_SetPollFn(void (*fn)());
 
 RouteState Route_GetState();

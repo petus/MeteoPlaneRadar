@@ -106,8 +106,12 @@ static bool fetch() {
   snprintf(chgKey, sizeof(chgKey), "%s_24h_change", vs);
   int found = 0;
   time_t newest = 0;
+  // 1.0.2: filled in aside - an answer without a single price must not erase
+  // the prices on the screen.
+  CrRow next[CR_MAX];
   for (int i = 0; i < s_n; i++) {
-    CrRow& r = s_rows[i];
+    next[i] = s_rows[i];
+    CrRow& r = next[i];
     const char* id = Settings_CryptoId(r.sym);
     JsonVariantConst o;
     if (id) o = doc.as<JsonVariantConst>()[id];
@@ -125,6 +129,7 @@ static bool fetch() {
     Status_Set(ST_CRYPTO, "CoinGecko: zadna cena v %s", s_vs);
     return false;
   }
+  for (int i = 0; i < s_n; i++) s_rows[i] = next[i];
   s_updated = newest;
   s_ok = true;
   SerialOut.printf("KRYPTO: %d z %d minci v %s\n", found, s_n, s_vs);
@@ -137,7 +142,7 @@ void Crypto_Tick() {
   if (!Settings_ScreenEnabled(SCREEN_CRYPTO_I)) return;
   if (WiFi.status() != WL_CONNECTED) return;
   if (s_n == 0) return;
-  if (s_health.tried && s_health.nextIn() > 0) return;
+  if (!s_health.due() || !Net_BgMay()) return;
 
   const bool ok = fetch();
   if (ok) s_health.result(true, CR_PERIOD_MS);

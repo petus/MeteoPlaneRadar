@@ -52,6 +52,7 @@ void   Settings_SetLocation(double lat, double lon);
 uint8_t Settings_Backlight();          // the level in force right now
 void    Settings_SetBacklight(uint8_t pct);   // sets the ACTIVE level
 uint8_t Settings_BrightDay();
+uint8_t Settings_BrightNight();
 void    Settings_SetBrightDay(uint8_t pct);
 void    Settings_SetBrightNight(uint8_t pct);
 bool    Settings_NightAuto();

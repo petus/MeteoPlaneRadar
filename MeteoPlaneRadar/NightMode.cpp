@@ -12,6 +12,8 @@
 #include "Display_ST7701.h"
 #include "Config.h"
 #include <time.h>
+#include <esp_attr.h>
+#include <esp_system.h>
 
 static bool s_applied = false;
 static bool s_lastState = false;
@@ -22,6 +24,41 @@ static unsigned long s_wakeUntil = 0;       // lit by a touch until (0 = not)
 static bool          s_alert = false;       // an alert has the screen
 static bool          s_boost = false;       // print alert at full brightness
 static bool          s_off = false;         // what the backlight shows now
+
+// --- 1.0.2: the state over a restart, see NightMode.h -------------------------------
+#define NIGHT_MAGIC 0x4E494748UL        // "NIGH"
+#define NIGHT_F_NIGHT 1u
+#define NIGHT_F_DARK  2u
+static RTC_NOINIT_ATTR uint32_t s_rtcState;
+static RTC_NOINIT_ATTR uint32_t s_rtcCheck;
+// The display was switched off before the restart: night brightness until the
+// time is known. It is not switched off blindly - without a clock (no WiFi) it
+// would stay dark for good.
+static bool s_bootDim = false;
+
+static void remember() {
+  const uint32_t v = (Settings_IsNight() ? NIGHT_F_NIGHT : 0) | (s_inDark ? NIGHT_F_DARK : 0);
+  s_rtcState = v;
+  s_rtcCheck = NIGHT_MAGIC ^ v;
+}
+
+static void recall() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  const uint32_t v = s_rtcState;
+  const bool valid = s_rtcCheck == (NIGHT_MAGIC ^ v) && v <= (NIGHT_F_NIGHT | NIGHT_F_DARK);
+  const esp_reset_reason_t r = esp_reset_reason();
+  if (!valid || r == ESP_RST_POWERON || r == ESP_RST_BROWNOUT) { s_rtcCheck = 0; return; }
+  if (v == 0) return;
+  // The note stays: should the board restart again before the time is known,
+  // it still holds. NightMode_Tick() replaces it once there is a clock.
+  if (v & NIGHT_F_NIGHT) Settings_SetNight(true);
+  if (v & NIGHT_F_DARK)  s_bootDim = true;
+  SerialOut.println("Rezim: po restartu zustava nocni jas");
+}
+
+void NightMode_Forget() { s_rtcCheck = 0; }
 
 // Inside a window of minutes of the day; one that crosses midnight works too.
 static bool inWindow(int m, int from, int to) {
@@ -42,9 +79,11 @@ static bool wantOff() {
 }
 
 void NightMode_Apply() {
+  recall();                                // only the first time, after a boot
   s_off = wantOff();
   if (s_off)        Set_Backlight(0);
   else if (s_boost) Set_Backlight(Settings_BrightDay());
+  else if (s_bootDim) Set_Backlight(Settings_BrightNight());
   else              Set_Backlight(Settings_Backlight());
   s_applied = true;
 }
@@ -52,7 +91,9 @@ void NightMode_Apply() {
 void NightMode_Toggle() {
   if (Settings_NightAuto()) return;
   Settings_SetNight(!Settings_IsNight());
+  s_bootDim = false;
   NightMode_Apply();
+  remember();
 }
 
 bool NightMode_ScreenOff()    { return s_off; }
@@ -126,5 +167,7 @@ void NightMode_Tick() {
     SerialOut.printf("Displej: %s\n", dark ? "vypnuto na noc" : "zapnuto");
   }
   if (s_wakeUntil && !woken()) s_wakeUntil = 0;
+  if (s_bootDim) { s_bootDim = false; NightMode_Apply(); }   // 1.0.2: the clock is in
   if (s_off != wantOff()) NightMode_Apply();
+  remember();
 }

@@ -7,6 +7,7 @@
 #include "Route.h"
 #include "SerialOut.h"
 #include "Config.h"
+#include "Net.h"
 #include "NetSink.h"
 #include "RouteGeo.h"
 #include "Settings.h"
@@ -225,7 +226,8 @@ static int getJson(const char* url, JsonDocument& filter, JsonDocument& doc) {
   // generic" a v logu pritom svitila hlavicka, kterou nikdo neposlal.
   http.setUserAgent(HTTP_USER_AGENT);
   http.addHeader("Accept", "application/json");
-  int code = http.GET();
+  int code = -1;
+  if (Net_Prepare(url, "ROUTE")) { code = http.GET(); Net_Done(url, code); }
   if (code != HTTP_CODE_OK) { http.end(); return code; }
   // Buffer the body first. http.getStream() is the RAW socket and does not
   // strip chunked encoding, so parsing straight off it would read the hex
@@ -376,6 +378,7 @@ static const char* srcName(uint8_t src) { return src == ROUTE_SRC_DB ? "adsbdb" 
 void Route_Tick() {
   if (!s_pending) return;
   if (WiFi.status() != WL_CONNECTED) return;
+  if (!Net_BgMay()) return;            // 1.0.2: jina sluzba ma tento pruchod
 
   if (!Net_HeapOk("ROUTE")) return;    // zkusi se znovu pristi kolo
 

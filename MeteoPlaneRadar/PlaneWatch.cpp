@@ -5,6 +5,7 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "PlaneWatch.h"
+#include "Net.h"
 #include "ADSB.h"
 #include "Settings.h"
 #include "Config.h"
@@ -79,6 +80,8 @@ void PlaneWatch_Tick(bool planesShowing) {
     s_next = s_nextWide = now + PLANE_WATCH_PERIOD_MS;
     return;
   }
+
+  if (!Net_BgMay()) return;                         // 1.0.2: the next pass, then
 
   const float r = wideDue ? milR : nearR;
   const bool ok = ADSB_Fetch(Settings_Lat(), Settings_Lon(), r);

@@ -7,6 +7,7 @@
 #include "NetSink.h"
 #include "SerialOut.h"
 #include "Config.h"      // NET_BODY_BUDGET_MS
+#include "Watchdog.h"    // Watchdog_NoteActivity
 #include <HTTPClient.h>
 #include <string.h>      // memcpy / memmove
 #include <esp_heap_caps.h>
@@ -14,7 +15,7 @@
 
 // 0.9.2: what the network part is doing right now, for the stuck-loop report.
 static const char* s_activity = nullptr;
-void Net_SetActivity(const char* what) { s_activity = what; }
+void Net_SetActivity(const char* what) { s_activity = what; Watchdog_NoteActivity(what); }
 const char* Net_Activity() { return s_activity; }
 
 class NetBufSink : public Stream {

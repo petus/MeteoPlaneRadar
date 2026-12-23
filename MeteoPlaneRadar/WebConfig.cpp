@@ -434,9 +434,7 @@ static void handleWifiList() {
 // One flat-ish JSON object for Home Assistant's RESTful integration: poll it
 // every minute or so and pull the values out with value_template. Read-only,
 // no password - it says nothing the screen does not already show to anyone in
-// the room. Off unless switched on in the web UI. NOT TESTED against a real
-// Home Assistant: the shape follows the documented REST sensor, but nobody has
-// pointed one at it yet.
+// the room. Off unless switched on in the web UI.
 static const char* const SCREEN_KEYS[SCREEN_N] = {
   "clock", "planes", "meteo", "forecast", "price", "mix", "settings", "print", "fx", "crypto" };
 
@@ -732,6 +730,7 @@ static void handleReset() {
   s_srv.send(200, "application/json", "{\"ok\":true}");
   delay(200);
   Settings_ClearAll();
+  NightMode_Forget();
   Reboot_Now(RB_FACTORY);
 }
 

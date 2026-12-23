@@ -14,6 +14,7 @@
 #include "Notify.h"
 #include "Config.h"
 #include "Settings.h"
+#include "Net.h"
 #include "NetSink.h"
 #include "SerialOut.h"
 #include "Lang.h"
@@ -32,6 +33,7 @@
 #define NOTIFY_Q          3
 #define NOTIFY_RETRIES    3
 #define NOTIFY_RETRY_MS   60000UL
+#define NOTIFY_MAX_AGE_MS 600000UL    // 1.0.2: older than this is no news any more
 #define NOTIFY_FIRST_MS   20000UL     // after boot: let WiFi and the clock settle
 
 struct Msg {
@@ -41,6 +43,7 @@ struct Msg {
   char    click[128];
   uint8_t prio;
   uint8_t tries;
+  unsigned long at;                   // millis() when it was queued
 };
 static Msg           s_q[NOTIFY_Q];
 static int           s_qn = 0;
@@ -82,6 +85,7 @@ void Notify_Send(NotifyKind k, const char* title, const char* msg,
   copyStr(m.click, sizeof(m.click), click);
   m.prio = (prio < 1) ? 1 : (prio > 5) ? 5 : prio;
   m.tries = 0;
+  m.at = millis();
   SerialOut.printf("NTFY: do fronty \"%s\"\n", m.title);
 }
 
@@ -124,7 +128,8 @@ static int post(const char* title, const char* msg, uint8_t prio, const char* ta
   snprintf(url, sizeof(url), "%s%s", srv, (n && srv[n - 1] == '/') ? "" : "/");
   if (!http.begin(client, url)) return -4;
   http.addHeader("Content-Type", "application/json");
-  const int code = http.POST(body);
+  int code = -1;
+  if (Net_Prepare(url, "NTFY")) { code = http.POST(body); Net_Done(url, code); }
   http.end();
   return code;
 }
@@ -188,6 +193,17 @@ void Notify_Tick() {
   const unsigned long now = millis();
   if ((long)(now - s_nextAt) < 0) return;
   if (WiFi.status() != WL_CONNECTED) { s_nextAt = now + 5000; return; }
+
+  // 1.0.2: a message waits out an internet outage in the queue, but not for
+  // ever - "aircraft nearby" from an hour ago is worse than nothing.
+  if (now - s_q[0].at > NOTIFY_MAX_AGE_MS) {
+    SerialOut.printf("NTFY: \"%s\" zahozeno (stare)\n", s_q[0].title);
+    for (int i = 1; i < s_qn; i++) s_q[i - 1] = s_q[i];
+    s_qn--;
+    return;
+  }
+  // A server of one's own at home works without the internet too.
+  if (Net_IsLocal(Settings_NtfyServer()) ? Net_PassUsed() : !Net_BgMay()) return;
 
   Msg& m = s_q[0];
   const int code = post(m.title, m.msg, m.prio, m.tag, m.click);

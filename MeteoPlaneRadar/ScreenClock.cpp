@@ -400,7 +400,8 @@ static void drawSmooth(const AAFontSet* fs, const struct tm& lt) {
   const int x0 = CX - totalW / 2;
   if (Layout_Claim(x0 - 6, L.aaWx - WX_ICON_R - 3, totalW + 12, 2 * WX_ICON_R + 6)) {
     WxIcon_Draw(x0 + WX_ICON_R, L.aaWx, WX_ICON_R, Forecast_CurrentCode(), Settings_IsNight());
-    int x = AAFont_Draw(fs->mid, tbuf, x0 + iconW + gap, L.aaWx + fs->mid->ascent / 2, C_WHITE);
+    int x = AAFont_Draw(fs->mid, tbuf, x0 + iconW + gap, L.aaWx + fs->mid->ascent / 2,
+                        Forecast_Old() ? C_GRAY : C_WHITE);   // grey = old (1.0.2)
     if (mw) x = AAFont_Draw(fs->small, mmx, x + 16, L.aaWx + sa / 2, C_YELLOW);
     if (hasRain) x = AAFont_Draw(fs->small, pbuf, x + 18, L.aaWx + sa / 2, C_CYAN);
     if (wind) AAFont_Draw(fs->small, wbuf, x + 18, L.aaWx + sa / 2, C_GRAY);
@@ -598,7 +599,7 @@ void ScreenClock_Draw() {
                     Forecast_CurrentCode(), Settings_IsNight());
         int x = x0 + iconW + gap;
         gfx->setTextSize(3);
-        gfx->setTextColor(C_WHITE);
+        gfx->setTextColor(Forecast_Old() ? C_GRAY : C_WHITE);   // grey = old (1.0.2)
         gfx->setCursor(x, WY - 12);
         gfx->print(tbuf);
         x += tw;

@@ -24,6 +24,12 @@ void NightMode_Tick();
 // second later anyway.
 void NightMode_Toggle();
 
+// 1.0.2: the night state is kept in RTC memory, which survives a restart but
+// not a power cut (nothing is written to flash). The first NightMode_Apply()
+// after a restart uses it, so the display does not light up at full brightness
+// at night while the clock is not known yet. Forget: before a factory reset.
+void NightMode_Forget();
+
 // Push the brightness for the current state to the panel. Call after the user
 // changes a brightness value so the effect is immediate.
 void NightMode_Apply();

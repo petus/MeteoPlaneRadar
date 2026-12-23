@@ -29,7 +29,6 @@ static int   s_curCode = 0;
 
 static time_t s_sunrise = 0, s_sunset = 0;
 
-static unsigned long s_lastTry = 0;
 static SrcHealth     s_health;      // 0.9.7
 static bool          s_everTried = false;
 static bool          s_forceNext = false;
@@ -40,13 +39,14 @@ static int   s_aqi = -1;
 static float s_pm25 = 0, s_pm10 = 0;
 static float s_pollen = -1;
 static const char* s_pollenWorst = "";
-static unsigned long s_aqLastTry = 0;
+static SrcHealth     s_aqHealth;    // 1.0.2
 static bool          s_aqEverTried = false;
 
 void Forecast_Invalidate() { s_forceNext = true; }
 
 bool Forecast_Valid()        { return s_valid; }
 const SrcHealth& Forecast_Health() { return s_health; }
+bool Forecast_Old() { return s_valid && s_health.age() > WX_OLD_MS; }
 int  Forecast_HourCount()    { return s_hourN; }
 const FcHour* Forecast_Hours() { return s_hours; }
 int  Forecast_DayCount()     { return s_dayN; }
@@ -133,6 +133,14 @@ static bool fetchForecast() {
                                              DeserializationOption::Filter(filter));
   body = String();                 // free the payload before touching anything else
   if (err) { SerialOut.printf("PREDPOVED: JSON %s\n", err.c_str()); return false; }
+
+  // 1.0.2: valid JSON without a forecast in it - keep the one we have.
+  if (doc["hourly"]["time"].as<JsonArrayConst>().size() == 0 &&
+      doc["daily"]["time"].as<JsonArrayConst>().size() == 0) {
+    SerialOut.println("PREDPOVED: prazdna odpoved");
+    Status_Set(ST_FORECAST, "prazdna odpoved");
+    return false;
+  }
 
   // --- time zone ---
   // Applied BEFORE anything below is turned into a local date, so the sanity
@@ -302,7 +310,8 @@ static bool fetchAirQuality() {
   return s_aqOk;
 }
 
-bool  AirQuality_Valid()  { return s_aqOk; }
+// 1.0.2: hidden once it is too old - a number from this morning helps nobody.
+bool  AirQuality_Valid()  { return s_aqOk && s_aqHealth.age() <= WX_OLD_MS; }
 int   AirQuality_Aqi()    { return s_aqi; }
 float AirQuality_Pm25()   { return s_pm25; }
 float AirQuality_PollenMax() { return s_pollen; }
@@ -315,21 +324,20 @@ void Forecast_Tick() {
   // an hour out - which is exactly why the temperature used to look broken.
   if (WiFi.status() != WL_CONNECTED) return;
 
-  unsigned long now = millis();
-
   if (s_forceNext) { s_everTried = false; s_aqEverTried = false; s_forceNext = false; }
 
-  if (!s_everTried || now - s_lastTry >= (s_valid ? FORECAST_PERIOD_MS : FORECAST_RETRY_MS)) {
+  if (!Net_BgMay()) return;              // 1.0.2: another service has this pass
+
+  if (!s_everTried || s_health.due()) {
     s_everTried = true;
-    s_lastTry = now;
-    const bool ok = fetchForecast();
-    s_health.result(ok, ok ? FORECAST_PERIOD_MS : FORECAST_RETRY_MS);
+    if (fetchForecast()) s_health.result(true, FORECAST_PERIOD_MS);
+    else                 s_health.failed(FORECAST_RETRY_MS, FORECAST_RETRY_MAX_MS);
     return;                    // one request per tick - never two back to back
   }
 
-  if (!s_aqEverTried || now - s_aqLastTry >= (s_aqOk ? AQ_PERIOD_MS : AQ_RETRY_MS)) {
+  if (!s_aqEverTried || s_aqHealth.due()) {
     s_aqEverTried = true;
-    s_aqLastTry = now;
-    fetchAirQuality();
+    if (fetchAirQuality()) s_aqHealth.result(true, AQ_PERIOD_MS);
+    else                   s_aqHealth.failed(AQ_RETRY_MS, AQ_RETRY_MAX_MS);
   }
 }

@@ -5,6 +5,8 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "StormWatch.h"
+#include "Net.h"
+#include "SrcHealth.h"
 #include "SerialOut.h"
 #include "CHMU.h"
 #include "Settings.h"
@@ -70,6 +72,11 @@ static int    s_pixels = 0;
 static String s_lastName;
 static String s_frameTime;
 static unsigned long s_nextCheck = 20000;     // let the boot settle first
+static SrcHealth s_health;                    // 1.0.2: failures in a row
+static void retryLater() {
+  s_health.failed(STORM_RETRY_MS, STORM_RETRY_MAX_MS);
+  s_nextCheck = s_health.nextAt;
+}
 
 bool   StormWatch_Active()    { return s_active; }
 bool   StormWatch_Valid()     { return s_valid; }
@@ -216,9 +223,10 @@ void StormWatch_Tick() {
     name = CHMU_AnimName(n - 1);
   }
   if (!data) {
+    if (!Net_BgMay()) return;            // 1.0.2: another service has this pass
     if (!CHMU_FetchLatest(masked, s_buf, CHMU_MAX_PNG, &size, &name)) {
       Status_Set(ST_STORM, "chyba stahovani");
-      s_nextCheck = millis() + STORM_RETRY_MS;
+      retryLater();
       return;
     }
     data = s_buf;
@@ -226,9 +234,10 @@ void StormWatch_Tick() {
 
   if (!analyse(data, size)) {
     Status_Set(ST_STORM, "chyba dekodovani");
-    s_nextCheck = millis() + STORM_RETRY_MS;
+    retryLater();
     return;
   }
+  s_health.result(true, STORM_PERIOD_MS);
   s_lastName  = name;
   s_frameTime = CHMU_TimeTextFromName(name);
   s_valid     = true;

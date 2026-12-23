@@ -28,7 +28,6 @@ static bool  s_tomorrowOk = false;
 // passed is to remember which day we asked on.
 static int s_priceYday = -1;
 
-static unsigned long s_pLastTry = 0;
 static bool          s_pEverTried = false;
 
 // --- Mix state --------------------------------------------------------------
@@ -39,7 +38,6 @@ static float  s_load = NAN;
 static float  s_export = NAN;
 static time_t s_mixAt = 0;
 
-static unsigned long s_mLastTry = 0;
 static SrcHealth     s_pHealth, s_mHealth;   // 0.9.7: what the screens say when there is no data
 static bool          s_mEverTried = false;
 static char          s_mixFor[4] = "";   // 0.9.4: country the data above is for
@@ -198,6 +196,13 @@ static bool fetchPrice() {
   if (err) {
     SerialOut.printf("CENA: JSON %s\n", err.c_str());
     Status_Set(ST_PRICE, "chybny JSON");
+    return false;
+  }
+
+  // 1.0.2: an answer without today's prices must not erase the ones we have.
+  if (doc["hoursToday"].as<JsonArrayConst>().size() == 0) {
+    SerialOut.println("CENA: prazdna odpoved");
+    Status_Set(ST_PRICE, "prazdna odpoved");
     return false;
   }
 
@@ -384,6 +389,9 @@ static bool fetchMix() {
 
   // Narrow window first, wider ones only if it comes back empty (energy-charts
   // answers an empty window with 404 "no content available") - see Config.h.
+  // 1.0.2: only then. A server that is down, busy or refusing will not answer a
+  // longer window either; asking it three times in a row used to outlast the
+  // watchdog.
   static const int WINDOWS[] = MIX_WINDOWS_H;
   String body;
   bool got = false;
@@ -399,6 +407,12 @@ static bool fetchMix() {
       a.tm_year + 1900, a.tm_mon + 1, a.tm_mday, a.tm_hour, a.tm_min,
       b.tm_year + 1900, b.tm_mon + 1, b.tm_mday, b.tm_hour, b.tm_min);
     if (Net_GetString(url, body, "MIX")) { got = true; break; }
+    const int code = Net_LastCode();
+    if (code != 404) {
+      if (code > 0) Status_Set(ST_MIX, "chyba HTTP %d", code);
+      else          Status_Set(ST_MIX, "zdroj neodpovida");
+      return false;
+    }
     SerialOut.printf("MIX: za poslednich %d h nic, zkousim delsi okno\n", w);
   }
   if (!got) {
@@ -562,6 +576,13 @@ static void mixCountryCheck() {
   SerialOut.printf("Mix: zeme zmenena na %s, nacitam znovu\n", cc);
 }
 
+// One attempt at the mix; failures are retried after 2, 4, 8, 15 minutes.
+static void mixAttempt() {
+  if (!Outside_TimeValid()) { s_mHealth.result(false, MIX_RETRY_MS); return; }
+  if (fetchMix()) s_mHealth.result(true, MIX_PERIOD_MS);
+  else            s_mHealth.failed(MIX_RETRY_MS, MIX_RETRY_MAX_MS);
+}
+
 void Energy_Tick() {
   mixCountryCheck();
   // Same rule as the forecast: with no link, do not even start the timers, or
@@ -583,32 +604,24 @@ void Energy_Tick() {
   if (s_force) { s_pEverTried = false; s_mEverTried = false; s_force = false; }
 
   rollOverIfNewDay();
-
-  unsigned long now = millis();
+  if (!Net_BgMay()) return;              // 1.0.2: another service has this pass
 
   // A changed mix country goes first: the screen is waiting on it right now.
   if (wantMix && !s_mEverTried && s_pEverTried) {
     s_mEverTried = true;
-    s_mLastTry = now;
-    const bool ok = fetchMix();
-    s_mHealth.result(ok, ok ? MIX_PERIOD_MS : MIX_RETRY_MS);
+    mixAttempt();
     return;
   }
 
-  if (wantPrice &&
-      (!s_pEverTried || now - s_pLastTry >= (s_todayOk ? PRICE_PERIOD_MS : PRICE_RETRY_MS))) {
+  if (wantPrice && (!s_pEverTried || s_pHealth.due())) {
     s_pEverTried = true;
-    s_pLastTry = now;
-    const bool ok = fetchPrice();
-    s_pHealth.result(ok, ok && s_todayOk ? PRICE_PERIOD_MS : PRICE_RETRY_MS);
+    if (fetchPrice()) s_pHealth.result(true, PRICE_PERIOD_MS);
+    else              s_pHealth.failed(PRICE_RETRY_MS, PRICE_RETRY_MAX_MS);
     return;                          // one request per tick, never two in a row
   }
 
-  if (wantMix &&
-      (!s_mEverTried || now - s_mLastTry >= (s_mixOk ? MIX_PERIOD_MS : MIX_RETRY_MS))) {
+  if (wantMix && (!s_mEverTried || s_mHealth.due())) {
     s_mEverTried = true;
-    s_mLastTry = now;
-    const bool ok = fetchMix();
-    s_mHealth.result(ok, ok ? MIX_PERIOD_MS : MIX_RETRY_MS);
+    mixAttempt();
   }
 }

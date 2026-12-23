@@ -11,6 +11,7 @@
 #include "Config.h"
 #include "TimeUtil.h"
 #include "Outside.h"
+#include "Net.h"
 #include "NetSink.h"
 #include <string.h>      // strstr / memcmp
 
@@ -64,7 +65,8 @@ static String timeTextFromName(const String& name) {
   return String(out);
 }
 
-// Stahne dany PNG do zadaneho bufferu. Vraci true a naplni *outSize.
+// Stahne dany PNG do zadaneho bufferu. Vraci true a naplni *outSize. Pri chybe
+// je *outSize nenulove, jen kdyz uz se do bufferu zapisovalo (1.0.2).
 static bool downloadNameTo(bool masked, const String& name, uint8_t* buf, size_t cap, size_t* outSize) {
   *outSize = 0;
   if (!buf) return false;
@@ -76,9 +78,12 @@ static bool downloadNameTo(bool masked, const String& name, uint8_t* buf, size_t
   http.setConnectTimeout(6000);   // TCP connect only, NOT the TLS handshake
   http.setTimeout(15000);
   if (!http.begin(client, url)) return false;
-  if (http.GET() != HTTP_CODE_OK) { http.end(); return false; }
+  int code = -1;
+  if (Net_Prepare(url.c_str(), "CHMU")) { code = http.GET(); Net_Done(url.c_str(), code); }
+  if (code != HTTP_CODE_OK) { SerialOut.printf("CHMU: HTTP %d\n", code); http.end(); return false; }
   int total = http.getSize();
   if (total > (int)cap) { http.end(); return false; }
+  *outSize = 1;                   // from here on buf no longer holds what it did
   long got = Net_ReadBody(http, buf, cap, "CHMU", s_poll);
   http.end();
   if (got < 0) return false;
@@ -171,9 +176,10 @@ static bool scanIndex(bool masked) {
   static const char* WANTED[] = { "Date" };
   http.collectHeaders(WANTED, 1);
   if (!http.begin(client, baseUrl(masked))) return false;
-  int code = http.GET();
+  int code = -1;
+  if (Net_Prepare(baseUrl(masked), "CHMU")) { code = http.GET(); Net_Done(baseUrl(masked), code); }
   if (http.hasHeader("Date")) Outside_NoteHttpDate(http.header("Date").c_str());
-  if (code != HTTP_CODE_OK) { http.end(); return false; }
+  if (code != HTTP_CODE_OK) { SerialOut.printf("CHMU: HTTP %d\n", code); http.end(); return false; }
   long ilen = Net_ScanBody(http, scanTop, nullptr, "CHMU", s_poll);
   http.end();
   return ilen > 0 && s_topCount > 0;
@@ -192,26 +198,54 @@ bool CHMU_FetchLatest(bool masked, uint8_t* buf, size_t cap, size_t* outSize, St
 }
 
 int CHMU_FetchAnim(int wantN) {
-  if (WiFi.status() != WL_CONNECTED) return s_animCount;
+  if (WiFi.status() != WL_CONNECTED) return 0;
   if (wantN > CHMU_ANIM_MAX) wantN = CHMU_ANIM_MAX;
   if (wantN < 1) wantN = 1;
 
   // 1) projdi index a najdi N nejnovejsich nazvu
-  if (!scanIndex(s_masked)) return s_animCount;
+  if (!scanIndex(s_masked)) return 0;
   SerialOut.printf("CHMU%s: nalezeno %d nazvu\n", s_masked ? " (masked)" : "", s_topCount);
 
   // 2) stahni N nejnovejsich (top pole je vzestupne, bereme konec)
   int n = s_topCount < wantN ? s_topCount : wantN;
   int startIdx = s_topCount - n;
-  int got = 0;
+  // 1.0.2: frames we already hold are kept, only the missing ones are fetched,
+  // newest first. When that breaks off, the animation is what we have - it used
+  // to be thrown away whole by one failed download.
+  int have[CHMU_ANIM_MAX];               // wanted frame -> slot, -1 = missing
+  bool used[CHMU_ANIM_MAX] = { false };  // slot holds a wanted frame
   for (int i = 0; i < n; i++) {
-    if (!ensureAnimBuffer(i)) break;
-    size_t sz = 0;
-    if (downloadNameTo(s_masked, s_topName[startIdx + i], s_animBuf[i], CHMU_MAX_PNG, &sz)) {
-      s_animSize[i] = sz; s_animName[i] = s_topName[startIdx + i]; got++;
-    } else break;
+    have[i] = -1;
+    for (int k = 0; k < s_animCount; k++)
+      if (!used[k] && s_animName[k] == s_topName[startIdx + i]) { have[i] = k; used[k] = true; break; }
   }
+  const unsigned long t0 = millis();
+  int fetched = 0, spoilt = -1;
+  for (int i = n - 1; i >= 0; i--) {
+    if (have[i] >= 0) continue;
+    if (fetched && millis() - t0 > CHMU_ANIM_BUDGET_MS) break;
+    int k = s_animCount;                 // an empty slot, or the oldest unwanted frame
+    while (k < CHMU_ANIM_MAX && used[k]) k++;
+    if (k >= CHMU_ANIM_MAX) for (k = 0; k < CHMU_ANIM_MAX && used[k]; k++) {}
+    if (k >= CHMU_ANIM_MAX || !ensureAnimBuffer(k)) break;
+    size_t sz = 0;
+    if (!downloadNameTo(s_masked, s_topName[startIdx + i], s_animBuf[k], CHMU_MAX_PNG, &sz)) { if (sz) spoilt = k; break; }
+    s_animSize[k] = sz; s_animName[k] = s_topName[startIdx + i];
+    used[k] = true; have[i] = k; fetched++;
+  }
+  // Put the slots in order. With no wanted frame at all the old animation stays,
+  // less the slot a broken download may have written into.
+  int order[CHMU_ANIM_MAX], got = 0;
+  for (int i = 0; i < n; i++) if (have[i] >= 0) order[got++] = have[i];
+  const bool fresh = got > 0;
+  if (!fresh) for (int k = 0; k < s_animCount; k++) if (k != spoilt) order[got++] = k;
+  uint8_t* buf[CHMU_ANIM_MAX]; size_t size[CHMU_ANIM_MAX]; String nm[CHMU_ANIM_MAX];
+  bool taken[CHMU_ANIM_MAX] = { false };
+  int m = 0;
+  for (; m < got; m++) { const int k = order[m]; taken[k] = true; buf[m] = s_animBuf[k]; size[m] = s_animSize[k]; nm[m] = s_animName[k]; }
+  for (int k = 0; k < CHMU_ANIM_MAX; k++) if (!taken[k]) { buf[m] = s_animBuf[k]; size[m] = 0; m++; }
+  for (int k = 0; k < CHMU_ANIM_MAX; k++) { s_animBuf[k] = buf[k]; s_animSize[k] = size[k]; s_animName[k] = nm[k]; }
   s_animCount = got;
-  SerialOut.printf("Meteoradar: %d ramcu\n", got);
-  return got;
+  SerialOut.printf("Meteoradar: %d ramcu, %d novych\n", got, fetched);
+  return fresh ? got : 0;
 }

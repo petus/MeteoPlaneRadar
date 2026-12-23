@@ -28,6 +28,9 @@ bool Outside_TimeValid();
 // module make a second call for the same number.
 void Outside_NoteTemp(float degC);
 
+// 1.0.2: the temperature shown is older than WX_OLD_MS - draw it in grey.
+bool Outside_TempOld();
+
 // Poll the outside temperature when it is due. Cheap no-op otherwise.
 void Outside_Tick();
 

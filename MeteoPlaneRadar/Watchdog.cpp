@@ -44,6 +44,10 @@ void Watchdog_Feed() {
 #define STUCK_MAGIC 0x5754434BUL   // "WTCK"
 static RTC_NOINIT_ATTR uint32_t s_stuckMagic;
 static RTC_NOINIT_ATTR char     s_stuckWhat[24];
+// 1.0.2: the request in progress, see Watchdog_NoteActivity().
+#define ACT_MAGIC 0x41435457UL     // "WTCA"
+static RTC_NOINIT_ATTR uint32_t s_actMagic;
+static RTC_NOINIT_ATTR char     s_actWhat[24];
 
 static unsigned long s_passStart = 0;
 static bool          s_stuckLogged = false;
@@ -65,6 +69,14 @@ void Watchdog_PollFeed(const char* what) {
                 (millis() - s_passStart) / 1000UL, s_stuckWhat);
 }
 
+void Watchdog_NoteActivity(const char* what) {
+  s_actMagic = 0;
+  if (!what || !*what) return;
+  strncpy(s_actWhat, what, sizeof(s_actWhat) - 1);
+  s_actWhat[sizeof(s_actWhat) - 1] = '\0';
+  s_actMagic = ACT_MAGIC;
+}
+
 // Read once and cleared, so a later, ordinary restart does not repeat it.
 // Watchdog_Begin() calls it early, before anything can set a new note.
 const char* Watchdog_StuckWhat() {
@@ -73,10 +85,14 @@ const char* Watchdog_StuckWhat() {
     read = true;
     const esp_reset_reason_t r = esp_reset_reason();
     const bool wdt = (r == ESP_RST_TASK_WDT || r == ESP_RST_INT_WDT || r == ESP_RST_WDT);
-    if (s_stuckMagic == STUCK_MAGIC && wdt) {
-      strncpy(s_lastStuck, s_stuckWhat, sizeof(s_lastStuck) - 1);
+    const char* w = !wdt                        ? nullptr
+                  : s_stuckMagic == STUCK_MAGIC ? s_stuckWhat
+                  : s_actMagic == ACT_MAGIC     ? s_actWhat : nullptr;
+    if (w) {
+      strncpy(s_lastStuck, w, sizeof(s_lastStuck) - 1);
       s_lastStuck[sizeof(s_lastStuck) - 1] = '\0';
     }
+    s_actMagic = 0;
     s_stuckMagic = 0;                     // one report per restart
   }
   return s_lastStuck[0] ? s_lastStuck : nullptr;

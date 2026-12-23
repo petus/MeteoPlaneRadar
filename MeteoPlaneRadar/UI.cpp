@@ -148,6 +148,18 @@ void UI_DrawStatusLine(int cy) {
   // image, where white on yellow rain would be unreadable.
   gfx->fillRect(LCD_WIDTH / 2 - (int)tw / 2 - 6, cy - 3, (int)tw + 12, 22, C_BLACK);
   UI_TextCentered(txt, cy, C_WHITE, 2);
+  // 1.0.2: a temperature that has not been refreshed for long goes grey.
+  if (Outside_TempOld()) {
+    const char* t = strrchr(txt, ' ');               // the space before the unit
+    while (t && t > txt && t[-1] != ' ') t--;
+    if (t) {
+      gfx->fillRect(LCD_WIDTH / 2 + tw / 2 - Layout_TextW(t, 2), cy - 3, Layout_TextW(t, 2) + 1, 22, C_BLACK);
+      gfx->setTextSize(2);
+      gfx->setTextColor(C_GRAY);
+      gfx->setCursor(LCD_WIDTH / 2 + tw / 2 - Layout_TextW(t, 2), cy);
+      gfx->print(t);
+    }
+  }
 }
 
 void UI_DrawWifiQR(const char* ssid, const char* password, bool open,

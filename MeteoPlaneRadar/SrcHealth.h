@@ -45,6 +45,8 @@ struct SrcHealth {
     const long d = (long)(nextAt - millis());
     return d > 0 ? (unsigned long)d : 0;
   }
+  // Time for another attempt (or the first one).
+  bool due() const { return !tried || nextIn() == 0; }
   // The wait after a failure: base, doubled with each one in a row, at most cap.
   unsigned long backoff(unsigned long base, unsigned long cap) const {
     unsigned long w = base;

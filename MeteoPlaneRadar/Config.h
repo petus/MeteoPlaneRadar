@@ -104,6 +104,7 @@
 // tedy cely vypis kazdou vterinu; u RainVieweru se naopak po neuspechu nezkusilo
 // nic a radar zustal prazdny az do zmeny dosahu nebo restartu.
 #define RADAR_RETRY_MS 60000UL
+#define RADAR_RETRY_MAX_MS 300000UL       // 1.0.2: doubled after each failure, up to this
 
 // The fixed "whole country" view: centre of the republic and a radius wide
 // enough to hold it. Expressed as centre + radius rather than a bounding box on
@@ -126,7 +127,8 @@
 // hundred bytes per answer.
 #define OUTSIDE_TEMP_URL "https://api.open-meteo.com/v1/forecast"
 #define OUTSIDE_TEMP_PERIOD_MS 600000UL   // 10 min - it is a model value
-#define OUTSIDE_TEMP_RETRY_MS   60000UL   // sooner while we have nothing yet
+#define OUTSIDE_TEMP_RETRY_MS   60000UL   // sooner while we have nothing yet (doubled
+                                          // each time, up to the normal period)
 
 // ---------------------------------------------------------------------------
 //  Degree symbol
@@ -252,12 +254,21 @@
 // buffer in one block (see Net_HeapOk).
 #define NET_MIN_BLOCK 20000
 
-// WiFiClientSecure defaults the mbedTLS handshake to 120 s, six times
+// WiFiClientSecure defaults the mbedTLS handshake to 120 s, three times
 // WDT_TIMEOUT_S. setConnectTimeout() does NOT cover it - that only bounds the
 // TCP connect (and without it the connect itself defaults to 30 s, also over
 // the watchdog). The handshake loop in ssl_client.cpp has its own limit and
 // runs inside http.GET(), where nothing feeds the watchdog. Seconds, not ms.
 #define NET_TLS_HANDSHAKE_S 8
+
+// 1.0.2: the internet itself is down. When requests to NET_OUTAGE_HOSTS
+// different servers fail in a row to connect or answer, with nothing succeeding
+// in between, all downloads pause: 30 s, then 60, at most 120. After each pause
+// one request tries it; the first server that answers ends the pause. One
+// service being down never gets here - the others keep succeeding.
+#define NET_OUTAGE_HOSTS     3
+#define NET_OUTAGE_PAUSE_MS  30000UL
+#define NET_OUTAGE_MAX_MS   120000UL
 
 // Wall-clock ceiling for receiving one body. HTTPClient::writeToStreamDataBlock
 // spins on delay(1) with no timeout of its own, so a server that stops sending
@@ -306,7 +317,16 @@
 // ---------------------------------------------------------------------------
 //  Watchdog
 // ---------------------------------------------------------------------------
-#define WDT_TIMEOUT_S 20       // reboot after this many seconds of being stuck
+// Reboot after this many seconds without being fed. 1.0.2: 40, it was 20.
+//
+// Nothing can feed it while HTTPClient waits for a server, so it has to be
+// longer than the longest single wait. The limits of one request ADD UP: TCP
+// connect + TLS handshake + waiting for the header. The longest is CHMU with
+// 6 + 8 + 15 = 29 s; aircraft 8 + 8 + 12 = 28 s, the rest 24 s and less.
+// Looking the name up comes on top, up to 21 s with three silent DNS servers
+// (lwIP, 7 s each) - Net_Prepare() does that separately and feeds in between.
+// Raising any of those timeouts means checking this sum again.
+#define WDT_TIMEOUT_S 40
 
 // 0.9.2: the longest one pass of loop() may take while it is waiting on the
 // network. Downloads feed the watchdog from inside (netPoll), which is right
@@ -433,6 +453,8 @@
 // to pass.
 #define RV_TILE_RETRY    3
 #define RV_TILE_RETRY_MS 400
+#define RV_TILE_SLOW_MS  3000UL   // 1.0.2: failed after longer than this - no retry
+#define RV_MISS_ROW      3        // this many tiles missed in a row: stop for now
 #define RV_ANIM_MAX  6          // frames kept, to match the CHMU animation
 // A tile PNG is usually a few kB, but a tile full of heavy precipitation is far
 // bigger - and a response that does not fit the buffer is refused outright,
@@ -463,10 +485,13 @@
 // which costs one URL parameter and no extra request.
 #define FORECAST_DAYS    7
 #define FORECAST_PERIOD_MS 1800000UL   // 30 min
-#define FORECAST_RETRY_MS   120000UL   // 2 min after a failure
+#define FORECAST_RETRY_MS   120000UL   // 2 min after a failure...
+#define FORECAST_RETRY_MAX_MS 900000UL  // ...doubled each time, at most 15 min
+#define WX_OLD_MS          5400000UL   // 90 min without an answer: say it is old
 
 #define AQ_PERIOD_MS      1800000UL
 #define AQ_RETRY_MS        120000UL
+#define AQ_RETRY_MAX_MS    900000UL
 
 // ---------------------------------------------------------------------------
 //  Energy: spot electricity price and the Czech generation mix
@@ -566,12 +591,14 @@
 // The day-ahead price is fixed for the whole day, so this is really only about
 // picking up tomorrow's prices once they appear after ~14:00.
 #define PRICE_PERIOD_MS  1800000UL   // 30 min
-#define PRICE_RETRY_MS    120000UL   // 2 min after a failure
+#define PRICE_RETRY_MS    120000UL   // 2 min after a failure...
+#define PRICE_RETRY_MAX_MS 900000UL  // ...doubled each time, at most 15 min
 
 // The mix is quarter-hourly at source. Polling faster than that only repeats
 // the same sample.
 #define MIX_PERIOD_MS     900000UL   // 15 min
 #define MIX_RETRY_MS      120000UL
+#define MIX_RETRY_MAX_MS  900000UL
 
 // Ceiling for the price ring's colour scale, in CZK/MWh. Below this the colours
 // are stretched over the day's own range, which is what makes a flat day
@@ -716,7 +743,8 @@
 #define STORM_DBZ_DEFAULT   20
 #define STORM_KM_DEFAULT    50
 #define STORM_PERIOD_MS     300000UL   // 5 min, the CHMU cadence
-#define STORM_RETRY_MS       90000UL   // sooner after a failed fetch
+#define STORM_RETRY_MS       90000UL   // sooner after a failed fetch...
+#define STORM_RETRY_MAX_MS  600000UL   // ...doubled each time, at most 10 min
 // A single pixel is one square kilometre and can be a radar artefact. This many
 // over the threshold make it real.
 #define STORM_MIN_PIXELS    3
@@ -787,7 +815,7 @@
 //  GET http://meteoplaneradar.local/api/ha returns one flat JSON object with
 //  everything the device knows - weather, nearest aircraft, storm, price - for
 //  Home Assistant's RESTful integration to poll. Off by default; switched on in
-//  the web UI. NOT TESTED against a real Home Assistant - see the README.
+//  the web UI.
 // ---------------------------------------------------------------------------
 #define HA_DEFAULT_ON false
 
@@ -852,6 +880,9 @@
 #define ADSB_STALE_MS          60000UL     // grey after one minute
 // Least time between two adsb.fi requests (it allows ~1 per second per IP).
 #define ADSB_MIN_GAP_MS        1200UL
+// 1.0.2: the second attempt right after the first only when the first one failed
+// quickly. After a timeout it would just hold the display twice as long.
+#define ADSB_FAST_FAIL_MS      3000UL
 #define ADSB_HIDE_MS          600000UL     // gone after ten
 
 // =============================================================================

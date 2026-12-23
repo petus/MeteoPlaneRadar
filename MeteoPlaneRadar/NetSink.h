@@ -53,7 +53,8 @@ long Net_ScanBody(HTTPClient& http, NetScanFn cb, void* user, const char* tag,
 // poll, leaving the previous data on screen.
 bool Net_HeapOk(const char* tag);
 
-// 0.9.2: the tag of the body being read right now (nullptr between reads). The
+// 0.9.2: the tag of the request or body being waited for right now (nullptr
+// between them; the request since 1.0.2). The
 // stuck-loop guard (Watchdog_PollFeed) writes it down before it lets the
 // watchdog restart the board, so the next boot can say what hung.
 void        Net_SetActivity(const char* what);

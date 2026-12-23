@@ -10,6 +10,7 @@
 #include "Config.h"
 #include "Net.h"
 #include "Settings.h"
+#include "SrcHealth.h"
 #include <WiFi.h>
 #include <ArduinoJson.h>
 #include <time.h>
@@ -55,8 +56,9 @@ void Outside_NoteHttpDate(const char* date) {
 // --- Outside temperature ----------------------------------------------------
 static bool  s_tempOk   = false;
 static float s_tempC    = 0.0f;
-static unsigned long s_lastTry = 0;
-static bool  s_everTried = false;
+static unsigned long s_tempAt = 0;       // millis() of the value above
+static SrcHealth s_health;               // 1.0.2: own requests, not the forecast's
+bool Outside_TempOld() { return s_tempOk && millis() - s_tempAt > WX_OLD_MS; }
 
 // When the forecast last handed us a temperature. While that keeps arriving
 // there is nothing for this module to do - the forecast asks the same server
@@ -71,6 +73,7 @@ void Outside_NoteTemp(float degC) {
   s_tempOk = true;
   s_extOk  = true;
   s_extAt  = millis();
+  s_tempAt = s_extAt;
 }
 
 static bool fetchTemp() {
@@ -97,6 +100,7 @@ static bool fetchTemp() {
   if (t.isNull()) { SerialOut.println("TEPLOTA: v odpovedi neni temperature_2m"); return false; }
   s_tempC = t.as<float>();
   s_tempOk = true;
+  s_tempAt = millis();
   SerialOut.printf("Teplota: %.1f C\n", s_tempC);
   return true;
 }
@@ -113,6 +117,7 @@ static void reseedClockIfNeeded() {
   unsigned long now = millis();
   if (lastTry && now - lastTry < CLOCK_RESEED_MS) return;
   if (!lastTry && now < 20000UL) return;      // give the normal fetches a chance
+  if (!Net_BgMay()) return;
   lastTry = now;
   Net_TouchDate(CLOCK_RESEED_URL);
 }
@@ -131,15 +136,11 @@ void Outside_Tick() {
   // Standing down while the forecast keeps the value fresh.
   if (s_extOk && (now - s_extAt) < OUTSIDE_EXT_FRESH_MS) return;
 
-  if (s_everTried) {
-    // Ten minutes once we have a reading, one minute while we still have none.
-    unsigned long wait = s_tempOk ? OUTSIDE_TEMP_PERIOD_MS : OUTSIDE_TEMP_RETRY_MS;
-    if (now - s_lastTry < wait) return;
-  }
-  s_everTried = true;
-  s_lastTry = now;
-  if (!fetchTemp() && !s_tempOk)
-    SerialOut.println("TEPLOTA: zatim se nepodarilo, zkusim za minutu");
+  if (!s_health.due() || !Net_BgMay()) return;
+  // Ten minutes once we have a reading. While there is none: 1, 2, 4, 8, 10 min.
+  if (fetchTemp() || s_tempOk) { s_health.result(true, OUTSIDE_TEMP_PERIOD_MS); return; }
+  s_health.failed(OUTSIDE_TEMP_RETRY_MS, OUTSIDE_TEMP_PERIOD_MS);
+  SerialOut.printf("TEPLOTA: zatim se nepodarilo, zkusim za %lu min\n", s_health.nextIn() / 60000UL + 1);
 }
 
 // --- Readout ----------------------------------------------------------------

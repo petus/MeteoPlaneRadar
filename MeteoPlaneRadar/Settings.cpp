@@ -401,6 +401,7 @@ void Settings_SetLocation(double lat, double lon) {
 // --- Brightness -------------------------------------------------------------
 uint8_t Settings_Backlight()   { return s_isNight ? s_briNight : s_briDay; }
 uint8_t Settings_BrightDay()   { return s_briDay; }
+uint8_t Settings_BrightNight() { return s_briNight; }
 
 // Dragging the slider used to write flash on every touch sample - dozens of
 // erase/write cycles for one adjustment. It goes through the same debounce as

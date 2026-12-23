@@ -22,7 +22,11 @@ void Watchdog_Feed();
 // watchdog restarts the board instead of the screen freezing for good.
 void Watchdog_LoopStart();
 void Watchdog_PollFeed(const char* what);
-// After a restart the guard caused: what was hanging ("ADSB", "CHMU" ...).
+// 1.0.2: what the network part is waiting for right now (nullptr = nothing).
+// Kept in the same surviving memory, because the watchdog can also fire inside
+// one long request, where the guard above never gets to write its note.
+void Watchdog_NoteActivity(const char* what);
+// After a watchdog restart: what was hanging ("ADSB", "CHMU" ...).
 // nullptr otherwise.
 const char* Watchdog_StuckWhat();
 

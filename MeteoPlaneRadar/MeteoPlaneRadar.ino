@@ -1,67 +1,82 @@
 // =============================================================================
 //  MeteoPlaneRadar
-//  Clock, live aircraft radar (adsb.fi), precipitation radar (CHMU or
-//  RainViewer) and a weather forecast (Open-Meteo) on a round touchscreen.
+//  Clock, live aircraft radar, precipitation radar, weather forecast,
+//  electricity, 3D printer, exchange rates and crypto on a round touchscreen.
 // =============================================================================
 //
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 //  Web:     https://chiptron.cz
-//  Board:   Waveshare ESP32-S3-Touch-LCD-2.1
-//           - ESP32-S3R8 (8 MB PSRAM, 16 MB flash)
+//  Boards:  Waveshare ESP32-S3-Touch-LCD-2.1  (CST820 touch)
+//           Waveshare ESP32-S3-Touch-LCD-2.8C (GT911 touch)
+//           - ESP32-S3R8 (8 MB OPI PSRAM, 16 MB flash)
 //           - round 480x480 display, ST7701 controller (RGB interface)
-//           - CST820 capacitive touch (I2C)
-//           - TCA9554 I/O expander (LCD reset / CS / power control)
+//           - TCA9554 I/O expander (LCD and touch reset, LCD CS, buzzer)
+//           One binary runs on both, the board is recognised at startup by its
+//           touch controller (Board.h).
 //
-//  Screens (cycled by a LONG press; each can be switched off in the web UI):
-//    1) Clock       - time, date, current temperature, seconds ring
-//    2) Aircraft    - adsb.fi, tap an aircraft for details and its route
-//    3) Weather     - animated precipitation, CHMU or RainViewer
-//    4) Forecast    - now/+3h/+6h, today/tomorrow/after, then the weekdays
-//    5) Price       - spot electricity price as a 24-hour dial (OTE)
-//    6) Generation  - what the Czech grid is running on right now (ENTSO-E)
-//    7) Settings    - always reachable, and shows the web address
+//  Screens, in this order - all but Settings can be switched off in the web UI:
+//    - Clock        time, date, name day, weather, sun and moon
+//    - Aircraft     map of the aircraft around, detail with type and route
+//    - Weather      animated precipitation radar
+//    - Forecast     hours and days ahead, air quality and pollen
+//    - Price        spot electricity price, today and tomorrow
+//    - Generation   what the country's electricity is made from
+//    - 3D print     progress on PrusaLink, Moonraker (Klipper) or OctoPrint
+//    - Rates        up to 6 currencies in the home currency
+//    - Crypto       up to 6 coins in the home currency
+//    - Settings     brightness, units, language, the web address
+//  The price, generation, 3D print, rates and crypto screens are off until
+//  switched on in the web UI.
 //
-//  The two energy screens are OFF on a device that is updated rather than newly
-//  set up - see the note above the screen indices in Config.h.
-//
-//  Configuration lives in a browser. The device serves its own settings page
-//  permanently at http://meteoplaneradar.local/ once it is on the home network,
-//  and a captive portal on its own access point before that. Firmware updates
-//  are at /update on the same server.
+//  Configuration lives in a browser: a captive portal on the device's own
+//  access point first, then http://meteoplaneradar.local/ on the home network.
+//  Firmware updates are at /update on the same server. Notices go to a phone
+//  through ntfy (Notify.h), data to Home Assistant at /api/ha.
 //
 //  Controls:
-//    - swipe left/right             = change the range (radar screens)
-//    - short tap                    = aircraft detail / day-night toggle
+//    - swipe left/right             = change the range (aircraft, weather)
+//    - short tap                    = aircraft detail / day-night on the clock
 //    - long press LEFT half         = previous screen
 //    - long press RIGHT half        = next screen
 //    - hold BOOT at startup (~3 s)  = factory reset
 //
-//  Serial log: 115200 Bd on BOTH USB-C connectors - "USB" (the ESP32-S3 native
-//  USB) and "UART" (UART0 via the CH343P) - see SerialOut.h.
+//  Serial log: 115200 Bd on both USB-C connectors, "USB" (the ESP32-S3 native
+//  USB) and "UART" (UART0) - see SerialOut.h.
 //
-//  Libraries (Arduino IDE, ESP32 core 3.x):
-//    - GFX Library for Arduino (moononournation) - drawing
-//    - PNGdec (bitbank2)                          - CHMU frames, RainViewer tiles
-//    - ArduinoJson (bblanchon, v7)                - all the JSON
-//    - QRCode (ricmoo)                            - QR code (bundled)
-//    - WebServer, DNSServer, ESPmDNS, Preferences, Wire, HTTPClient, Update,
-//      esp_lcd                                    - part of the ESP32 core
+//  Build: Arduino IDE or arduino-cli, ESP32 core 4.0.0, board "ESP32S3 Dev
+//  Module", PSRAM OPI, flash 16 MB QIO, partition scheme Custom
+//  (partitions.csv), USB CDC On Boot enabled. Libraries:
+//    - GFX Library for Arduino (moononournation) 1.7.0 - drawing
+//    - PNGdec (bitbank2) 1.1.6                         - radar images
+//    - ArduinoJson (bblanchon) 7.4.3                   - all the JSON
+//    - QRCode (ricmoo)                                 - bundled
+//    - the web server, mDNS, OTA and the rest are part of the ESP32 core
 //
-//  Neither WiFiManager nor ElegantOTA is used any more - see the note at the
-//  top of WiFiPortal.h and the /update section of WebConfig.cpp.
+//  Downloads (see Net.h):
+//    One service per pass of loop(), taking turns, so a server that is down
+//    does not hold up the others. A failure is retried after a growing wait,
+//    and an internet outage pauses everything for a while. The watchdog
+//    (Watchdog.h) restarts the board only when something is really stuck.
+//    The printer has a task of its own (PrintWatch.h).
 //
 //  Data sources (attribution required, personal non-commercial use only):
-//    - Aircraft:    adsb.fi, https://adsb.fi
-//    - Route:       adsb.lol, https://adsb.lol
-//                   (route data by https://github.com/vradarserver/standing-data)
-//    - Precip. CZ:  CHMU, https://opendata.chmi.cz
-//    - Precip. EU:  RainViewer, https://www.rainviewer.com
-//    - Weather:     Open-Meteo, https://open-meteo.com
-//    - Price:       OTE-CR via https://spotovaelektrina.cz
-//    - Generation:  ENTSO-E via https://api.energy-charts.info (Fraunhofer ISE)
-//    - Location:    ip-api.com
-//    - Map:         Natural Earth (public domain), GeoNames (CC BY 4.0)
-//    - Clock:       the "Date" header of the responses above. No NTP client.
+//    - Aircraft:      adsb.fi, https://adsb.fi
+//    - Routes:        adsb.lol, https://adsb.lol, and adsbdb, https://www.adsbdb.com
+//                     (adsb.lol: https://github.com/vradarserver/standing-data)
+//    - Precipitation: CHMU, https://opendata.chmi.cz (Czechia)
+//                     RainViewer, https://www.rainviewer.com (elsewhere)
+//    - Weather, air quality, place search:
+//                     Open-Meteo, https://open-meteo.com
+//    - Price:         OTE-CR via https://spotovaelektrina.cz
+//    - Generation:    ENTSO-E via https://api.energy-charts.info (Fraunhofer ISE)
+//    - Exchange rates: CNB, https://www.cnb.cz, and ECB, https://data.ecb.europa.eu
+//    - Coins:         CoinGecko, https://www.coingecko.com
+//    - Location:      ip-api.com (once, when none is stored)
+//    - New firmware:  GitHub releases (a notice only, nothing installs itself)
+//    - Map:           Natural Earth (public domain), GeoNames (CC BY 4.0),
+//                     airports by OurAirports (public domain)
+//    - Name days:     namedays-cs, slovak-name-days
+//    - Clock:         the "Date" header of the responses above. No NTP client.
 //
 //  Licence: MIT (see LICENSE.txt). Version: Version.h. History: CHANGELOG.md.
 // =============================================================================
@@ -113,8 +128,8 @@
 #include "Watchdog.h"
 #include "Outside.h"
 #include "Route.h"
-#include "PlaneInfo.h"
-#include "Buzzer.h"      // onboard buzzer (EXIO8)   // country / operator for phone notifications
+#include "PlaneInfo.h"   // country / operator for phone notifications
+#include "Buzzer.h"      // onboard buzzer (EXIO8)
 #include "StormWatch.h"
 #include "PlaneWatch.h"
 #include "PrintWatch.h"   // 0.9.0
@@ -257,6 +272,7 @@ static void checkBootReset() {
                       LCD_HEIGHT / 2 + 30, C_RED, 2);
       gfx->flush();
       Settings_ClearAll();
+      NightMode_Forget();
       delay(800);
       Reboot_Now(RB_FACTORY);
     }
@@ -761,11 +777,13 @@ static void notifyPlaneTick() {
   if (!s_np.pending) return;
   const bool late = millis() - s_np.since >= NOTIFY_PLANE_WAIT_MS;
   if (!late && !s_np.infoDone) {
+    if (!Net_BgMay()) return;                        // 1.0.2: the next pass, then
     const int r = ADSB_LookupInfo(s_np.hex, s_np.desc, sizeof(s_np.desc), s_np.op, sizeof(s_np.op));
     if (r != 0) s_np.infoDone = true;
     return;
   }
   if (!late && !s_np.routeDone) {
+    if (!Net_BgMay()) return;
     const int i = ADSB_FindByHex(s_np.hex);
     const Aircraft* a = (i >= 0) ? &ADSB_List()[i] : nullptr;
     if (!a || !a->callsign[0]) { s_np.routeDone = true; return; }
@@ -1076,6 +1094,7 @@ static void displayWatchdog() {
 
 void loop() {
   Watchdog_LoopStart();   // 0.9.2: one pass may wait at most WDT_LOOP_MAX_MS
+  Net_PassBegin();        // 1.0.2: and one service may download in it, see Net.h
   // A firmware upload owns the machine: writing flash suspends the PSRAM cache
   // from under the RGB DMA, so nothing may draw, and every spare cycle should
   // go to the transfer. The watchdog is fed by the OTA progress callback.
@@ -1187,6 +1206,7 @@ void loop() {
   // Redrawing is decoupled from reading the touch and capped at ~12 FPS.
   static unsigned long lastDraw = 0;
   bool wantDraw = activeTick();
+  Net_ScreenDone();
   if (wantDraw && millis() - lastDraw >= 80) {
     drawActive();
     lastDraw = millis();
@@ -1206,21 +1226,34 @@ void loop() {
   }
 
   displayWatchdog();
-  Outside_Tick();     // outside temperature and the clock safety net
-  Forecast_Tick();    // forecast, sun times and air quality
-  Energy_Tick();      // spot price and generation mix (only if those screens are on)
-  Fx_Tick();          // 0.9.6: exchange rates (only with that screen on)
-  Crypto_Tick();      // 0.9.7: cryptocurrencies (only with that screen on)
-  StormWatch_Tick();  // newest radar frame near us (only when something wants it)
-  PlaneWatch_Tick(s_screen == SCREEN_PLANES_I);   // small poll for the alert / HA
+  // 1.0.2: everything that downloads in the background. Each of them asks
+  // Net_BgMay() before a request, so at most one gets through per pass; the
+  // next pass starts with the one after it, so nobody waits for ever.
+  static void (*const BG[])() = {
+    Outside_Tick,     // outside temperature and the clock safety net
+    Forecast_Tick,    // forecast, sun times and air quality
+    Energy_Tick,      // spot price and generation mix (only if those screens are on)
+    Fx_Tick,          // 0.9.6: exchange rates (only with that screen on)
+    Crypto_Tick,      // 0.9.7: cryptocurrencies (only with that screen on)
+    StormWatch_Tick,  // newest radar frame near us (only when something wants it)
+    [] { PlaneWatch_Tick(s_screen == SCREEN_PLANES_I); },   // small poll for the alert / HA
+    Route_Tick,       // pending "where is it flying from/to" lookup
+    ADSB_InfoTick,    // full type name for an open aircraft detail
+    FwCheck_Tick,     // is there a newer firmware on GitHub? (a notice only)
+    notifyPlaneTick,  // aircraft notification: look up type/route, then queue it
+    Notify_Tick,      // phone notifications (ntfy): send what is queued
+  };
+  static const int BG_N = sizeof(BG) / sizeof(BG[0]);
+  static int bgFirst = 0;
+  for (int k = 0, first = bgFirst; k < BG_N; k++) {
+    const int i = (first + k) % BG_N;
+    const bool before = Net_PassUsed();
+    BG[i]();
+    if (!before && Net_PassUsed()) bgFirst = (i + 1) % BG_N;
+  }
   PrintWatch_Tick(s_screen == SCREEN_PRINT_I);     // settings to the print task
   NightMode_SetAlert(s_alertOn || s_pAlertOn);   // 0.9.2: may light a dark display
   NightMode_Tick();   // day/night brightness, display off at night
-  Route_Tick();       // pending "where is it flying from/to" lookup
-  ADSB_InfoTick();    // full type name for an open aircraft detail
-  FwCheck_Tick();     // is there a newer firmware on GitHub? (a notice only)
-  notifyPlaneTick();  // aircraft notification: look up type/route, then queue it
-  Notify_Tick();      // phone notifications (ntfy): send what is queued
   Buzzer_Tick();      // buzzer: storm starting, emergency squawk
   Settings_Tick();    // debounced persist of UI state to NVS
   Watchdog_Feed();

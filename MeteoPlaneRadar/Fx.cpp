@@ -35,6 +35,7 @@ static bool          s_needPrev = false;   // CNB: the previous fixing is still 
 // retried after 5 min, then 10, 20, 40, at most an hour - a source that is
 // down is not hammered, and one that comes back is found within the hour.
 static SrcHealth s_health;
+static SrcHealth s_prevHealth;         // 1.0.2: the same for the previous fixing
 
 bool        Fx_Valid()  { return s_ok; }
 FxSource    Fx_Source() { return s_src; }
@@ -116,7 +117,7 @@ static bool fetchCnb() {
   }
   s_date = date;
   s_ok = true;
-  if (newDay && date) s_needPrev = true;
+  if (newDay && date) { s_needPrev = true; s_prevHealth.reset(); }
   s_gen++;
   SerialOut.printf("KURZY: CNB %ld, %d z %d men\n", date, found, s_n);
   Status_Set(ST_FX, "OK, CNB %02ld.%02ld.%04ld, %d men",
@@ -126,18 +127,18 @@ static bool fetchCnb() {
 
 // The day before: CNB answers with the last fixing on or before it, which is
 // the previous working day - exactly what the arrow compares with.
-static void fetchCnbPrev() {
+static bool fetchCnbPrev() {
   const long d = FxParse_DayBefore(s_date);
   char url[200];
   snprintf(url, sizeof(url), "%s?date=%02ld.%02ld.%04ld", FX_CNB_URL,
            d % 100, d / 100 % 100, d / 10000);
   String body;
-  if (!Net_GetString(url, body, "KURZY")) return;     // no arrows, nothing worse
+  if (!Net_GetString(url, body, "KURZY")) return false;   // no arrows, nothing worse
   static FxCnbQuote q[CNB_MAX];
   long date = 0;
   const int nq = FxParse_Cnb(body.c_str(), &date, q, CNB_MAX);
   body = String();
-  if (nq <= 0) return;
+  if (nq <= 0) return false;
   for (int i = 0; i < s_n; i++) {
     FxRow& r = s_rows[i];
     for (int k = 0; k < nq; k++) {
@@ -149,6 +150,7 @@ static void fetchCnbPrev() {
   }
   s_gen++;
   SerialOut.printf("KURZY: CNB predchozi %ld\n", date);
+  return true;
 }
 
 // -----------------------------------------------------------------------------
@@ -251,9 +253,13 @@ void Fx_Tick() {
   if (WiFi.status() != WL_CONNECTED) return;
   if (s_n == 0) return;
 
-  if (s_needPrev) {                    // the second half of a CNB update
-    s_needPrev = false;
-    fetchCnbPrev();
+  if (!Net_BgMay()) return;            // 1.0.2: another service has this pass
+
+  // The second half of a CNB update. Tried again after a failure (1.0.2) -
+  // the arrows used to stay away until the next day's rate.
+  if (s_needPrev && s_prevHealth.due()) {
+    if (fetchCnbPrev()) s_needPrev = false;
+    else                s_prevHealth.failed(FX_RETRY_MS, FX_RETRY_MAX_MS);
     return;
   }
   if (s_health.tried && s_health.nextIn() > 0) return;

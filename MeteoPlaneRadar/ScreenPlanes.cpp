@@ -9,6 +9,7 @@
 // =============================================================================
 #include "AAFont.h"   // CZT(): accents with the smooth fonts
 #include "ScreenPlanes.h"
+#include "Net.h"
 #include "SerialOut.h"
 #include "ADSB.h"
 #include "Settings.h"
@@ -329,7 +330,8 @@ bool ScreenPlanes_Tick() {
   // s_nextFetch == 0 means "now" (a range change, entering the screen); the
   // rest is a signed difference so the millis() wrap after 49.7 days does not
   // stop the downloads for weeks (0.9.2).
-  if (s_nextFetch == 0 || (long)(millis() - s_nextFetch) >= 0) {
+  // 1.0.2: and only when this pass of loop() has a download to spare.
+  if ((s_nextFetch == 0 || (long)(millis() - s_nextFetch) >= 0) && Net_ScreenMay()) {
     s_status = T(S_DOWNLOADING);
     s_dataOk = ADSB_Fetch(Settings_Lat(), Settings_Lon(), currentRange());
     s_status = s_dataOk ? T(S_OK) : T(S_ERROR);

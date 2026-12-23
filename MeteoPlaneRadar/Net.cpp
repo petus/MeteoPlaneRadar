@@ -22,6 +22,109 @@ static void (*s_poll)() = nullptr;
 void Net_SetPollFn(void (*fn)()) { s_poll = fn; }
 static inline void poll() { if (s_poll) s_poll(); }
 
+// --- 1.0.2: around every request, see Net.h --------------------------------------
+static bool          s_passUsed = false;   // a request went out in this pass
+static bool          s_scrUsed  = false;   // ...and it was a screen's
+static bool          s_bgTurn   = false;   // this pass belongs to the background
+
+static uint32_t      s_badHost[NET_OUTAGE_HOSTS];   // servers failing in a row
+static uint8_t       s_badN = 0;
+static uint8_t       s_pauses = 0;         // pauses in a row
+static unsigned long s_pauseAt = 0, s_pauseMs = 0;   // s_pauseMs 0 = not paused
+
+static void hostOf(const char* url, char* out, size_t cap) {
+  const char* p = strstr(url, "://");
+  p = p ? p + 3 : url;
+  size_t n = strcspn(p, "/:?");
+  if (n >= cap) n = cap - 1;
+  memcpy(out, p, n);
+  out[n] = '\0';
+}
+
+bool Net_IsLocal(const char* url) {
+  char h[80];
+  hostOf(url, h, sizeof(h));
+  IPAddress ip;
+  if (ip.fromString(h))
+    return ip[0] == 10 || (ip[0] == 192 && ip[1] == 168) ||
+           (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31);
+  const size_t n = strlen(h);
+  return !strchr(h, '.') || (n > 6 && !strcmp(h + n - 6, ".local")) ||
+         (n > 4 && !strcmp(h + n - 4, ".lan"));
+}
+
+static bool paused() {
+  if (!s_pauseMs) return false;
+  if (millis() - s_pauseAt < s_pauseMs) return true;
+  s_pauseMs = 0;                           // over: the next request is the test
+  return false;
+}
+
+static void outageReset() {
+  if (s_pauses) SerialOut.println("NET: internet zase odpovida");
+  s_badN = 0; s_pauses = 0; s_pauseMs = 0;
+}
+
+static void outageFail(const char* host) {
+  uint32_t h = 2166136261UL;               // FNV-1a, enough to tell servers apart
+  for (const char* p = host; *p; p++) h = (h ^ (uint8_t)*p) * 16777619UL;
+  bool known = false;
+  for (int i = 0; i < s_badN; i++) if (s_badHost[i] == h) known = true;
+  if (!known && s_badN < NET_OUTAGE_HOSTS) s_badHost[s_badN++] = h;
+  if (s_badN < NET_OUTAGE_HOSTS) return;
+  unsigned long w = NET_OUTAGE_PAUSE_MS << (s_pauses < 4 ? s_pauses : 4);
+  if (w > NET_OUTAGE_MAX_MS) w = NET_OUTAGE_MAX_MS;
+  if (s_pauses < 100) s_pauses++;
+  s_pauseAt = millis();
+  s_pauseMs = w;
+  SerialOut.printf("NET: internet neodpovida, stahovani stoji %lu s\n", w / 1000UL);
+}
+
+void Net_PassBegin() {
+  s_bgTurn   = s_scrUsed;
+  s_scrUsed  = false;
+  s_passUsed = false;
+  // Without WiFi the count says nothing about the internet - start afresh.
+  if (WiFi.status() != WL_CONNECTED) { s_badN = 0; s_pauses = 0; s_pauseMs = 0; }
+}
+void Net_ScreenDone() { s_scrUsed = s_passUsed; }
+bool Net_PassUsed()   { return s_passUsed; }
+bool Net_ScreenMay()  { return !s_passUsed && !s_bgTurn && !paused(); }
+bool Net_BgMay() {
+  if (s_passUsed || paused()) return false;
+  // RainViewer is holding a TLS connection open for its tiles. If there is no
+  // room for a second one, wait for it instead of recording a failure.
+  if (s_sess && (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < NET_MIN_HEAP ||
+                 heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < NET_MIN_BLOCK))
+    return false;
+  return true;
+}
+
+bool Net_Prepare(const char* url, const char* tag) {
+  s_passUsed = true;
+  Net_SetActivity(tag);
+  poll();
+  char host[80];
+  hostOf(url, host, sizeof(host));
+  IPAddress ip;
+  const bool ok = WiFi.hostByName(host, ip) == 1;
+  poll();
+  if (ok) return true;
+  SerialOut.printf("%s: DNS neprelozilo %s\n", tag, host);
+  Net_Done(url, -1);
+  return false;
+}
+
+void Net_Done(const char* url, int code) {
+  poll();
+  Net_SetActivity(nullptr);
+  if (Net_IsLocal(url)) return;
+  if (code > 0) { outageReset(); return; }   // any status: the server answered
+  char host[80];
+  hostOf(url, host, sizeof(host));
+  outageFail(host);
+}
+
 // Collect the Date header on every request. The clock is seeded from whatever
 // we happen to be fetching anyway - see Outside.h for why there is no NTP.
 static const char* DATE_HDR[] = { "Date" };
@@ -61,6 +164,7 @@ int Net_LastCode() { return s_lastCode; }
 
 bool Net_GetString(const char* url, String& out, const char* tag) {
   out = "";
+  s_lastCode = 0;          // 1.0.2: no request sent yet - not the previous answer
   if (WiFi.status() != WL_CONNECTED) return false;
 
   // Plain http:// endpoints exist too - ip-api.com serves TLS to paying users
@@ -83,7 +187,8 @@ bool Net_GetString(const char* url, String& out, const char* tag) {
   if (!http.begin(client, url)) { SerialOut.printf("%s: begin() selhalo\n", tag); return false; }
   http.collectHeaders(DATE_HDR, 1);
 
-  int code = http.GET();
+  int code = -1;
+  if (Net_Prepare(url, tag)) { code = http.GET(); Net_Done(url, code); }
   s_lastCode = code;
   if (code != HTTP_CODE_OK) {
     SerialOut.printf("%s: HTTP %d\n", tag, code);
@@ -105,6 +210,7 @@ bool Net_GetString(const char* url, String& out, const char* tag) {
       SerialOut.printf("%s: odpoved: %s\n", tag, err.c_str());
     }
     http.end();
+    poll();
     return false;
   }
   if (http.hasHeader("Date")) Outside_NoteHttpDate(http.header("Date").c_str());
@@ -153,7 +259,11 @@ bool Net_GetBinary(const char* url, uint8_t* buf, size_t cap, size_t* outLen,
   if (!http.begin(client, url)) return false;
   http.collectHeaders(DATE_HDR, 1);
 
-  int code = http.GET();
+  // A connection that is already open needs no name looked up again.
+  int code = -1;
+  if (sess && client.connected()) { s_passUsed = true; Net_SetActivity(tag); poll();
+                                    code = http.GET(); Net_Done(url, code); }
+  else if (Net_Prepare(url, tag)) { code = http.GET(); Net_Done(url, code); }
   if (code != HTTP_CODE_OK) { SerialOut.printf("%s: HTTP %d\n", tag, code); http.end(); return false; }
   if (http.hasHeader("Date")) Outside_NoteHttpDate(http.header("Date").c_str());
 
@@ -166,6 +276,7 @@ bool Net_GetBinary(const char* url, uint8_t* buf, size_t cap, size_t* outLen,
 
   long got = Net_ReadBody(http, buf, cap, tag, s_poll);
   http.end();
+  poll();
   if (got <= 0) return false;
   if (outLen) *outLen = got;
   return true;
@@ -184,7 +295,8 @@ bool Net_TouchDate(const char* url) {
   http.setReuse(false);
   if (!http.begin(client, url)) return false;
   http.collectHeaders(DATE_HDR, 1);
-  int code = http.sendRequest("HEAD");
+  int code = -1;
+  if (Net_Prepare(url, "HODINY")) { code = http.sendRequest("HEAD"); Net_Done(url, code); }
   bool ok = false;
   if (code > 0 && http.hasHeader("Date")) {
     Outside_NoteHttpDate(http.header("Date").c_str());

@@ -542,7 +542,6 @@ td:first-child{color:var(--mut);width:50%}
 <section id="tHa" class="tab hide">
   <div class="card">
     <h2>Home Assistant</h2>
-    <p class="hint warn" data-i18n="haUntested"></p>
     <div class="row"><label class="chk"><input type="checkbox" id="haEnabled"><span data-i18n="haOn">Zpřístupnit data pro Home Assistant</span></label></div>
     <p class="hint" data-i18n="haHow"></p>
     <div class="dep" data-dep="haEnabled">
@@ -752,7 +751,6 @@ const D={
   dir225:"jihozápad (JZ)",dir270:"západ (Z)",dir315:"severozápad (SZ)",winW:"Šířka výhledu (°)",
   winKm:"Dohled (km)",
   winHint:"Výseč oblohy, kterou z okna vidíte. Kam okno míří, se nastavuje výše v Zobrazení radaru; tady jen jak široký úhel oblohy z okna vidíte (výseč je rozložená rovnoměrně kolem směru okna — 90° u okna na SV pokryje sever až východ) a jak daleko letadlo ještě rozeznáte. Na radaru letadel se zakreslí tenkými čarami. Letadlo ve výhledu má při upozornění přednost před bližším letadlem, které z okna vidět není.",
-  haUntested:"Tato funkce zatím nebyla vyzkoušena se skutečným Home Assistantem. Formát odpovídá dokumentaci integrace RESTful, ale pokud něco nesedí, dejte vědět.",
   haOn:"Zpřístupnit data pro Home Assistant",
   haHow:"Home Assistant si data sám stahuje (zhruba jednou za minutu) z adresy níže. Nic se nikam neposílá a nepotřebujete MQTT. Data jsou jen ke čtení: teplota, vítr, srážky, bouřka v okolí, nejbližší letadlo, cena elektřiny. Dokud je to zapnuté, zařízení hlídá i bouřku (jeden snímek ČHMÚ za 5 minut) a letadla poblíž (malý dotaz každých 30 s).",
   haOpen:"otevřít",
@@ -878,7 +876,6 @@ const D={
   dir225:"south-west (SW)",dir270:"west (W)",dir315:"north-west (NW)",winW:"Width of the view (°)",
   winKm:"Visibility (km)",
   winHint:"The slice of sky you see from the window. Which way the window faces is set above in Radar view; here only how wide an angle of sky you see from it (spread evenly around that direction - 90° on a north-east window covers north to east) and how far you can still make out an aircraft. It is drawn as thin lines on the aircraft radar. An aircraft in the view takes priority for the alert over a nearer one you cannot see.",
-  haUntested:"This feature has not been tested with a real Home Assistant yet. The format follows the RESTful integration's documentation, but if something does not fit, please report it.",
   haOn:"Make the data available to Home Assistant",
   haHow:"Home Assistant fetches the data itself (about once a minute) from the address below. Nothing is sent anywhere and no MQTT is needed. The data is read-only: temperature, wind, rain, storm nearby, nearest aircraft, electricity price. While this is on, the device also watches for storms (one CHMU frame every 5 minutes) and nearby aircraft (a small request every 30 s).",
   haOpen:"open",haYamlHint:"Paste this into Home Assistant's configuration.yaml and restart Home Assistant:",
@@ -1003,7 +1000,6 @@ const D={
   dir225:"juhozápad (JZ)",dir270:"západ (Z)",dir315:"severozápad (SZ)",winW:"Šírka výhľadu (°)",
   winKm:"Dohľad (km)",
   winHint:"Výsek oblohy, ktorý z okna vidíte. Kam okno smeruje, sa nastavuje vyššie v Zobrazení radaru; tu len aký široký uhol oblohy z okna vidíte (výsek je rozložený rovnomerne okolo smeru okna — 90° pri okne na SV pokryje sever až východ) a ako ďaleko lietadlo ešte rozoznáte. Na radare lietadiel sa zakreslí tenkými čiarami. Lietadlo vo výhľade má pri upozornení prednosť pred bližším lietadlom, ktoré z okna nevidno.",
-  haUntested:"Táto funkcia zatiaľ nebola vyskúšaná so skutočným Home Assistantom. Formát zodpovedá dokumentácii integrácie RESTful, ale ak niečo nesedí, dajte vedieť.",
   haOn:"Sprístupniť dáta pre Home Assistant",
   haHow:"Home Assistant si dáta sám sťahuje (zhruba raz za minútu) z adresy nižšie. Nič sa nikam neposiela a nepotrebujete MQTT. Dáta sú len na čítanie: teplota, vietor, zrážky, búrka v okolí, najbližšie lietadlo, cena elektriny. Kým je to zapnuté, zariadenie stráži aj búrku (jedna snímka ČHMÚ za 5 minút) a lietadlá nablízku (malý dotaz každých 30 s).",
   haOpen:"otvoriť",

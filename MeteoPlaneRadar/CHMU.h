@@ -27,6 +27,7 @@
 
 #define CHMU_MAX_PNG 131072      // max velikost jednoho PNG (~15-30 kB, rezerva)
 #define CHMU_ANIM_MAX 6          // max poctu ramcu animace
+#define CHMU_ANIM_BUDGET_MS 60000UL  // 1.0.2: dal uz se dalsi snimek nezacina, zbytek priste
 
 void        CHMU_SetPollFn(void (*fn)());
 
@@ -44,7 +45,7 @@ String      CHMU_AnimName(int i);       // file name of animation frame i
 String      CHMU_TimeTextFromName(const String& name);   // HH:MM local
 
 // --- Animace: nejnovejsich wantN ramcu (5 min krok) ---
-// Vraci pocet stazenych ramcu. Ramce jsou serazene 0 = nejstarsi ... N-1 = nyni.
+// Vraci pocet ramcu nove animace, 0 = nepovedlo se a plati ta predchozi (1.0.2). Ramce jsou serazene 0 = nejstarsi ... N-1 = nyni.
 int         CHMU_FetchAnim(int wantN);
 int         CHMU_AnimCount();
 uint8_t*    CHMU_AnimData(int i);

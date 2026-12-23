@@ -23,6 +23,8 @@
 #include "NetSink.h"        // chunked-safe body reader
 #include "PlaneIcon.h"      // icon kind from the type code
 
+#include "Net.h"            // Net_Prepare / Net_Done / Net_BgMay
+
 static const float KM_PER_NM = 1.852f;
 
 static Aircraft s_list[ADSB_MAX];   // last GOOD snapshot shown on screen
@@ -268,6 +270,9 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     // is kept: wait out the rest of it (at most ADSB_MIN_GAP_MS, watchdog fed).
     while (s_lastReqMs && millis() - s_lastReqMs < ADSB_MIN_GAP_MS) { poll(); delay(20); }
     s_lastReqMs = millis();
+    // 1.0.2: the second attempt at once only after a quick failure.
+    const unsigned long t0 = millis();
+    auto again = [&]() { return attempt < MAX_ATTEMPTS && millis() - t0 < ADSB_FAST_FAIL_MS; };
     WiFiClientSecure client;
     client.setInsecure();
     client.setHandshakeTimeout(NET_TLS_HANDSHAKE_S);
@@ -278,7 +283,7 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     http.setReuse(false);           // clean close, do not pool the socket
     if (!http.begin(client, url)) {
       SerialOut.println("ADSB: begin failed");
-      if (attempt < MAX_ATTEMPTS) { delay(200); continue; }
+      if (again()) { delay(200); continue; }
       noteFailure(0);
       return false;
     }
@@ -295,7 +300,8 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     http.setUserAgent(HTTP_USER_AGENT);
     http.addHeader("Accept", "application/json");
 
-    int code = http.GET();
+    int code = -1;
+    if (Net_Prepare(url, "ADSB")) { code = http.GET(); Net_Done(url, code); }
     // Seed the clock even from a non-OK answer - the header is there either way.
     if (http.hasHeader("Date")) Outside_NoteHttpDate(http.header("Date").c_str());
     s_lastCode = code > 0 ? code : 0;
@@ -307,7 +313,7 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
       // later only adds to the pile. A dropped connection (code < 0) or a
       // stray 4xx is still worth the one quick retry.
       const bool overloaded = (code == 429 || code >= 500);
-      if (!overloaded && attempt < MAX_ATTEMPTS) { delay(200); continue; }
+      if (!overloaded && again()) { delay(200); continue; }
       noteFailure(retryAfter);
       return false;   // keep last good data
     }
@@ -318,13 +324,13 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
 
     if (len < 0) {
       SerialOut.println("ADSB: body read failed");
-      if (attempt < MAX_ATTEMPTS) { delay(200); continue; }
+      if (again()) { delay(200); continue; }
       noteFailure(0);
       return false;
     }
     if (len < 8) {   // empty / nonsense
       SerialOut.printf("ADSB: short body %ld (attempt %d)\n", len, attempt);
-      if (attempt < MAX_ATTEMPTS) { delay(200); continue; }
+      if (again()) { delay(200); continue; }
       noteFailure(0);
       return false;
     }
@@ -481,7 +487,8 @@ int ADSB_LookupInfo(const char* hex, char* desc, size_t dcap, char* op, size_t o
   if (!http.begin(client, url)) return -1;
   http.setUserAgent(HTTP_USER_AGENT);
   http.addHeader("Accept", "application/json");
-  const int code = http.GET();
+  int code = -1;
+  if (Net_Prepare(url, "ADSB info")) { code = http.GET(); Net_Done(url, code); }
   if (code != HTTP_CODE_OK) {
     http.end();
     SerialOut.printf("ADSB info %s: HTTP %d\n", hex, code);
@@ -548,6 +555,7 @@ void ADSB_InfoTick() {
     InfoEntry& e = s_info[i];
     if (e.state != 1) continue;
     if (millis() - e.stamp > ADSB_INFO_GIVEUP_MS) { e.state = 2; continue; }
+    if (!Net_BgMay()) return;                 // 1.0.2: the next pass, then
     char op[4];
     const int r = ADSB_LookupInfo(e.hex, e.desc, sizeof(e.desc), op, sizeof(op));
     if (r != 0) { e.state = 2; s_infoChanged = true; }

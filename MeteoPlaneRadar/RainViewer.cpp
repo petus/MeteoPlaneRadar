@@ -57,6 +57,7 @@ static int  s_tilePos  = 0;
 static int  s_tileTry  = 0;   // attempts spent on the current tile
 static unsigned long s_retryAt = 0;   // do not try again before this
 static bool s_failed = false;
+static uint8_t s_missRow = 0;  // tiles given up on in a row (1.0.2)
 static int  s_missed = 0;     // tiles given up on, reported on the status page
 
 // Tile grid for the current view.
@@ -282,6 +283,7 @@ static bool fetchIndex(int wantFrames) {
   s_buildPos = 0;
   s_tilePos = 0;
   s_tileTry = 0;
+  s_missRow = 0;
   return true;
 }
 
@@ -381,11 +383,8 @@ void RainViewer_Begin(double lat, double lon, float radiusKm, int wantFrames) {
 void RainViewer_Refresh() {
   if (s_state == RV_IDLE) return;      // nothing configured yet
   Net_SessionEnd();
-  for (int i = 0; i < s_frameN; i++) {
-    if (s_fr[i].px) memset(s_fr[i].px, 0, (size_t)FRAME_PX * 2);
-    s_fr[i].ready = false;
-  }
-  s_readyN = 0;
+  // 1.0.2: the frames stay until the new index is here (see RV_NEED_INDEX) -
+  // wiping them now left an empty radar whenever the server was down.
   s_buildPos = 0;
   s_tilePos = 0;
   s_tileTry = 0;
@@ -408,6 +407,8 @@ bool RainViewer_Step() {
         Net_SessionEnd();
         return false;
       }
+      for (int i = 0; i < RV_ANIM_MAX; i++)
+        if (s_fr[i].px) memset(s_fr[i].px, 0, (size_t)FRAME_PX * 2);
       computeGrid();                 // the frame count may have shrunk
       // One TLS connection for the whole build. A handshake per tile needs
       // ~45 kB of internal RAM, which the device does not reliably have while
@@ -425,8 +426,10 @@ bool RainViewer_Step() {
       if (s_retryAt && (long)(millis() - s_retryAt) < 0) return false;   // wrap-safe
       s_retryAt = 0;
 
+      const unsigned long t0 = millis();
       bool ok = fetchOneTile(f, s_tilePos);
-      if (!ok && s_tileTry < RV_TILE_RETRY) {
+      // 1.0.2: no quick retry after a timeout, the display waits every time.
+      if (!ok && s_tileTry < RV_TILE_RETRY && millis() - t0 < RV_TILE_SLOW_MS) {
         // Do NOT move on: giving up on the first failure leaves a permanent
         // black square. A dropped connection or a moment of low heap is usually
         // over by the next attempt.
@@ -442,7 +445,17 @@ bool RainViewer_Step() {
         SerialOut.printf("RAINVIEWER: dlazdice %d snimku %d se nestahla ani na %d pokusu\n",
                       s_tilePos, f, RV_TILE_RETRY + 1);
         s_missed++;
-      }
+        if (++s_missRow >= RV_MISS_ROW) {      // 1.0.2: the tile server is down
+          SerialOut.println("RAINVIEWER: dlazdice nejdou stahnout, koncim");
+          s_failed = true;
+          s_state = RV_DONE;
+          Net_SessionEnd();
+          return true;
+        }
+        // The session is of no use after a failure either.
+        Net_SessionEnd();
+        Net_SessionBegin();
+      } else s_missRow = 0;
       s_tileTry = 0;
       s_tilePos++;
 

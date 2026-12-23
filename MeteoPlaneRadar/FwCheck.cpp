@@ -39,6 +39,7 @@ void FwCheck_Tick() {
   const unsigned long now = millis();
   if ((long)(now - s_next) < 0) return;
   if (WiFi.status() != WL_CONNECTED) { s_next = now + 60000UL; return; }
+  if (!Net_BgMay()) return;                          // 1.0.2: the next pass, then
   s_next = now + FW_CHECK_PERIOD_MS;
 
   String body;

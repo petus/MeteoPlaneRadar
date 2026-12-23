@@ -432,5 +432,7 @@ void ScreenForecast_Draw() {
   if (dn > FORECAST_DAYS) dn = FORECAST_DAYS;
   for (int i = 0; i < dn; i++) drawDayRow(dys[i], i, DAY_Y0 + i * DAY_H);
 
-  drawAirQuality();
+  // 1.0.2: the forecast is old - that matters more than the air.
+  if (Forecast_Old()) UI_TextCentered(T(S_OLD_PLANES), AQ_Y, C_ORANGE, 2);
+  else                drawAirQuality();
 }

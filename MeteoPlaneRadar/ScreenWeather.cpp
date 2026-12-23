@@ -17,6 +17,8 @@
 //  Board:   Waveshare ESP32-S3-Touch-LCD-2.1 (round 480x480 display, ST7701)
 // =============================================================================
 #include "ScreenWeather.h"
+#include "Net.h"
+#include "SrcHealth.h"
 #include "AAFont.h"
 #include "CHMU.h"
 #include "Settings.h"
@@ -59,6 +61,7 @@ static bool s_wide = false;                    // frame too wide for PNGdec
 // five minutes - was the most annoying thing about this screen.
 static bool s_loading   = false;   // a download is running right now
 static bool s_lastFail  = false;   // the last attempt did not bring anything
+static SrcHealth s_health;         // 1.0.2: failures in a row -> a growing wait
 
 struct Crop { int x1, y1, x2, y2; };
 static Crop s_crop;
@@ -310,6 +313,7 @@ static void loadAndBuild() {
 
   s_loading  = false;
   s_lastFail = !ok;
+  if (ok) s_health.result(true, 0); else s_health.failed(RADAR_RETRY_MS, RADAR_RETRY_MAX_MS);
   if (ok) s_status = T(S_OK);
   else if (s_wide) s_status = T(S_FRAME_WIDE);
   else s_status = (s_frameCount > 0) ? T(S_OK) : T(S_ERROR);
@@ -481,11 +485,13 @@ static bool tickRainViewer() {
 
   if (RainViewer_Busy()) {
     s_loading = true;
+    if (!Net_ScreenMay()) return false;    // 1.0.2: not this pass
     return RainViewer_Step();
   }
   if (s_loading) {
     s_loading = false;
     s_lastFail = RainViewer_Failed() || RainViewer_Count() == 0;
+    if (s_lastFail) s_health.failed(RADAR_RETRY_MS, RADAR_RETRY_MAX_MS); else s_health.result(true, 0);
     s_lastFetch = now;
     s_curFrame = 0;
     s_gap = false;
@@ -498,7 +504,7 @@ static bool tickRainViewer() {
   // Nothing came back last time. RainViewer_Begin() will not re-arm on its own
   // - the view has not changed - so without this the radar stayed empty until
   // the range was changed or the device rebooted.
-  if (s_lastFail && RainViewer_Count() == 0 && (now - s_lastFetch >= RADAR_RETRY_MS)) {
+  if (s_lastFail && RainViewer_Count() == 0 && s_health.due()) {
     RainViewer_Refresh();
     s_loading   = true;
     s_lastFetch = now;
@@ -544,14 +550,14 @@ bool ScreenWeather_Tick() {
   // delay the whole listing was re-fetched on the very next tick - once a
   // second, every second.
   if (s_frameCount == 0) {
-    if (s_lastFail && (now - s_lastFetch < RADAR_RETRY_MS)) return false;
+    if ((s_lastFail && !s_health.due()) || !Net_ScreenMay()) return false;
     loadAndBuild();
     s_lastFetch = now; s_curFrame = 0; s_gap = false; s_lastStep = now;
     return true;
   }
 
   // Periodic refresh - only during the pause (last frame shown).
-  if (s_gap && (now - s_lastFetch >= 300000UL)) {
+  if (s_gap && (now - s_lastFetch >= 300000UL) && Net_ScreenMay()) {
     loadAndBuild();
     s_lastFetch = now; s_curFrame = 0; s_gap = false; s_lastStep = now;
     return true;
