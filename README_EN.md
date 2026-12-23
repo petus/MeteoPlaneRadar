@@ -274,10 +274,6 @@ after a minute.
 
 ## Home Assistant
 
-> **⚠ Not yet tested with a real Home Assistant.** The format follows the
-> documentation of the RESTful integration but has not been verified. If
-> something does not fit, let me know.
-
 The device can offer its data to Home Assistant. **Home Assistant downloads
 the data itself** from
 

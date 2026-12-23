@@ -246,10 +246,6 @@ dosažitelná, po výpadku spojení se po minutě projdou ostatní.
 
 ## Home Assistant
 
-> **⚠ Tato funkce nebyla vyzkoušena se skutečným Home Assistantem.** Formát
-> odpovídá dokumentaci integrace RESTful, ale ověřený zatím není. Pokud něco
-> nesedí, dejte vědět.
-
 Zařízení umí Home Assistantu nabídnout svá data. Funguje to opačně, než by se
 čekalo: **Home Assistant si data sám stahuje** z adresy
 

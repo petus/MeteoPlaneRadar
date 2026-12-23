@@ -6,6 +6,31 @@ na webu a v sériovém výpisu.
 
 ---
 
+## [1.0.2]
+
+### Opraveno
+
+- Zařízení se restartovalo (důvod restartu WATCHDOG), když některá online
+  služba neodpovídala. Nejčastěji to způsobil zdroj dat o výrobě elektřiny.
+- Po restartu v noci se displej nerozsvítí naplno, zůstane noční jas.
+- Meteoradar po nepovedeném stahování neztratí snímky, které už má.
+  Stahují se jen ty, které chybí.
+- Prázdná odpověď služby nesmaže poslední ceny, kurzy kryptoměn ani předpověď.
+- Šipky změny u kurzů ČNB se doplní i po nepovedeném stažení předchozího kurzu.
+
+### Změněno
+
+- V jednu chvíli stahuje jen jedna služba, střídají se. Výpadek jedné tak
+  nezdrží ostatní.
+- Když nejde celý internet, stahování se na 30 až 120 sekund zastaví a pak
+  se zkusí znovu.
+- Nedostupná služba se zkouší v delších odstupech.
+- Teplota starší než 90 minut je šedá a u předpovědi se ukáže „stará data“.
+  Kvalita ovzduší se po stejné době skryje.
+- Notifikace, kterou se nepodaří odeslat do 10 minut, se zahodí.
+- Ve webovém stavu je u restartu WATCHDOG vidět, na kterou službu se čekalo.
+- Z webu zmizelo upozornění, že Home Assistant není vyzkoušený. Funguje.
+
 ## [1.0.1]
 
 ### Přidáno
